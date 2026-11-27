@@ -65,9 +65,9 @@ export interface LedgerConfig {
   defaultAccountId?: string
 }
 
-export type InstrumentType = 'etf' | 'stock' | 'bond'
+export type InstrumentType = 'etf' | 'stock' | 'bond' | 'crypto'
 
-export const INSTRUMENT_LABEL: Record<InstrumentType, string> = { etf: 'ETF', stock: 'Azione', bond: 'Obbligazione' }
+export const INSTRUMENT_LABEL: Record<InstrumentType, string> = { etf: 'ETF', stock: 'Azione', bond: 'Obbligazione', crypto: 'Crypto' }
 
 /**
  * Dati dello strumento finanziario collegato a una posizione
@@ -115,7 +115,7 @@ export function validateInstrument(c: InvestmentConfig): string[] {
   if (c.adjustment !== null && c.adjustment !== undefined && !Number.isFinite(c.adjustment)) errors.push('Correzione del valore non valida.')
   if (c.adjustmentFrom && !/^\d{4}-\d{2}-\d{2}$/.test(c.adjustmentFrom)) errors.push('Data della correzione non valida.')
   if (type !== 'bond') {
-    if (!c.ticker) errors.push(`Per ${type === 'etf' ? "l'ETF" : "l'azione"} serve il ticker per scaricare il prezzo giornaliero.`)
+    if (!c.ticker) errors.push(`Per ${type === 'etf' ? "l'ETF" : type === 'crypto' ? 'la crypto' : "l'azione"} serve il ticker per scaricare il prezzo giornaliero.`)
     return errors
   }
   if (!c.isin) errors.push("Per l'obbligazione serve il codice ISIN.")

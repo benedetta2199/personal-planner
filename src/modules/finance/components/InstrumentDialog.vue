@@ -68,12 +68,12 @@ watch(
     form.couponFrequency = String(c?.couponFrequency ?? 1)
     form.maturity = c?.maturity ?? ''
     query.value = plainName(props.subcategory ?? '')
-    byName.value = false
+    byName.value = form.type === 'crypto'
     results.value = []
     searched.value = false
     errors.value = []
     // ISIN già noto: si cercano subito le quotazioni, per verificare il ticker salvato.
-    if (c?.isin && ISIN_RE.test(c.isin) && (c.type ?? 'etf') !== 'bond') search()
+    if (form.type === 'crypto' ? !!query.value : c?.isin && ISIN_RE.test(c.isin) && (c.type ?? 'etf') !== 'bond') search()
   },
   { immediate: true },
 )
@@ -101,12 +101,32 @@ async function search() {
 // ISIN completo digitato o incollato: ricerca automatica.
 let isinTimer: ReturnType<typeof setTimeout> | undefined
 watch(isinClean, (v, old) => {
-  if (!props.open || byName.value || form.type === 'bond' || v === old) return
+  if (!props.open || byName.value || form.type === 'bond' || form.type === 'crypto' || v === old) return
   results.value = []
   searched.value = false
   clearTimeout(isinTimer)
   if (ISIN_RE.test(v)) isinTimer = setTimeout(search, 350)
 })
+
+// Le crypto non hanno ISIN: si cercano per nome (es. «Bitcoin» → BTC-EUR).
+watch(
+  () => form.type,
+  (t, old) => {
+    if (!props.open || t === old || searching.value) return
+    if (t === 'crypto') {
+      byName.value = true
+      form.isin = ''
+      if (!query.value) query.value = form.name.trim()
+      results.value = []
+      searched.value = false
+      if (query.value) search()
+    } else if (old === 'crypto') {
+      byName.value = false
+      results.value = []
+      searched.value = false
+    }
+  },
+)
 
 function pick(r: SymbolMatch) {
   form.ticker = r.symbol
@@ -192,6 +212,7 @@ const TYPES: { value: InstrumentType; hint: string }[] = [
   { value: 'etf', hint: 'Fondo quotato: prezzo giornaliero di borsa' },
   { value: 'stock', hint: 'Singola società: prezzo giornaliero di borsa' },
   { value: 'bond', hint: 'BTP, titoli di stato, corporate: cedole e scadenza' },
+  { value: 'crypto', hint: 'Bitcoin, Ethereum…: prezzo giornaliero in euro' },
 ]
 const title = computed(() => (creating.value ? `Nuovo investimento in ${plainName(cat.value)}` : `Strumento «${plainName(props.subcategory ?? '')}»`))
 </script>
@@ -221,7 +242,11 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
 
       <!-- ETF / Azione -->
       <template v-if="form.type !== 'bond'">
-        <p class="muted small">
+        <p v-if="form.type === 'crypto'" class="muted small">
+          Serve il <strong>ticker</strong> per scaricare ogni giorno il prezzo: cerca il nome della moneta e scegli la coppia in euro
+          (es. <code>BTC-EUR</code> per Bitcoin, <code>ETH-EUR</code> per Ethereum).
+        </p>
+        <p v-else class="muted small">
           Serve il <strong>ticker</strong> per scaricare ogni giorno il prezzo. Preferisci la quotazione in euro su cui acquisti
           (es. Borsa Italiana <code>.MI</code>, Xetra <code>.DE</code>).
         </p>
@@ -241,11 +266,11 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
           </label>
           <label v-else class="ins__field ins__isin">
             <span>Nome o indice</span>
-            <input v-model="query" class="input" placeholder="Es. MSCI World" autocomplete="off" @keydown.enter.prevent="search" />
+            <input v-model="query" class="input" :placeholder="form.type === 'crypto' ? 'Es. Bitcoin' : 'Es. MSCI World'" autocomplete="off" @keydown.enter.prevent="search" />
           </label>
           <UiButton icon="search" :loading="searching" :disabled="byName ? !query.trim() : !isinValid" @click="search">Cerca</UiButton>
         </div>
-        <p id="ins-isin-help" class="muted small ins__help">
+        <p v-if="form.type !== 'crypto'" id="ins-isin-help" class="muted small ins__help">
           <template v-if="!byName">
             Trovi l'ISIN nell'app del broker o sul KID del fondo. Appena è completo cerco le quotazioni: quelle in euro sono in cima.
             <button type="button" class="ins__link" @click="byName = true; results = []; searched = false">Non hai l'ISIN? Cerca per nome</button>
@@ -281,18 +306,18 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
           </li>
         </ul>
         <p v-else-if="searched" class="muted small">
-          Nessuna quotazione trovata<template v-if="!byName"> per questo ISIN</template>: inserisci il ticker a mano (es. <code>SWDA.MI</code>).
+          Nessuna quotazione trovata<template v-if="!byName"> per questo ISIN</template>: inserisci il ticker a mano (es. <code>{{ form.type === 'crypto' ? 'BTC-EUR' : 'SWDA.MI' }}</code>).
         </p>
         <UiAlert v-if="tickerMismatch" tone="warning">
           Il ticker salvato «{{ form.ticker }}» non corrisponde a nessuna quotazione di questo ISIN{{ form.ticker.includes('.') ? '' : ' (manca la borsa, es. .MI o .DE)' }}:
           scegline una qui sopra, altrimenti il prezzo giornaliero non viene trovato.
         </UiAlert>
         <div class="ins__grid">
-          <label class="ins__field"><span>Ticker *</span><input v-model="form.ticker" class="input ins__upper" placeholder="Scegli dai risultati, es. SWDA.MI" /></label>
-          <label v-if="byName" class="ins__field"><span>ISIN</span><input v-model="form.isin" class="input ins__upper" placeholder="Es. IE00B4L5Y983" maxlength="14" /></label>
+          <label class="ins__field"><span>Ticker *</span><input v-model="form.ticker" class="input ins__upper" :placeholder="form.type === 'crypto' ? 'Scegli dai risultati, es. BTC-EUR' : 'Scegli dai risultati, es. SWDA.MI'" /></label>
+          <label v-if="byName && form.type !== 'crypto'" class="ins__field"><span>ISIN</span><input v-model="form.isin" class="input ins__upper" placeholder="Es. IE00B4L5Y983" maxlength="14" /></label>
           <label class="ins__field ins__wide"><span>Nome dello strumento</span><input v-model="form.instrumentName" class="input" placeholder="Es. iShares Core MSCI World" /></label>
           <label class="ins__field">
-            <span>{{ form.type === 'etf' ? 'Quote' : 'Azioni' }} possedute</span>
+            <span>{{ form.type === 'etf' ? 'Quote possedute' : form.type === 'crypto' ? 'Quantità posseduta' : 'Azioni possedute' }}</span>
             <input v-model="form.units" class="input" inputmode="decimal" placeholder="Stimate dagli acquisti" />
           </label>
         </div>
@@ -363,7 +388,7 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
 .ins__sheet--ok { background: var(--good-soft); color: var(--positive); }
 .ins__sheet--info { background: var(--surface-2); color: var(--text-secondary); }
 .ins__sheet--warn { background: var(--warning-soft); color: var(--status-warning); }
-.ins__types { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ins__types { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .ins__types legend { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 6px; padding: 0; }
 .ins__type { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--border-strong); cursor: pointer; }
 .ins__type span { font-size: 0.74rem; color: var(--text-muted); }
@@ -390,6 +415,7 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
 .ins__errors { margin: 0; padding-left: 18px; }
 .ins__unlink { margin-right: auto; color: var(--negative); }
 @media (max-width: 560px) {
-  .ins__types, .ins__grid { grid-template-columns: 1fr; }
+  .ins__grid { grid-template-columns: 1fr; }
+  .ins__types { grid-template-columns: 1fr 1fr; }
 }
 </style>

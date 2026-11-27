@@ -83,8 +83,8 @@ export interface PositionGroup {
 // Acquisti con commissione
 // ---------------------------------------------------------------------------
 
-/** Commissione per operazione, in centesimi: ETF gratuiti, azioni e obbligazioni 1 €. */
-export const TRANSACTION_FEE_CENTS: Record<InstrumentType, number> = { etf: 0, stock: 100, bond: 100 }
+/** Commissione per operazione, in centesimi: ETF gratuiti, azioni, obbligazioni e crypto 1 €. */
+export const TRANSACTION_FEE_CENTS: Record<InstrumentType, number> = { etf: 0, stock: 100, bond: 100, crypto: 100 }
 
 /**
  * Divide l'importo addebitato sul conto tra capitale investito e commissione.

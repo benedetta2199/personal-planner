@@ -59,7 +59,7 @@ const toMatch = (x: YahooQuote, isinMatch = false): Match => {
     exchange: x.exchDisp || exchange,
     type: x.typeDisp || x.quoteType || '',
     isinMatch,
-    eur: EUR_EXCHANGES.includes(exchange) || EUR_SUFFIX.test(x.symbol!),
+    eur: EUR_EXCHANGES.includes(exchange) || EUR_SUFFIX.test(x.symbol!) || /-EUR$/.test(x.symbol!),
   }
 }
 

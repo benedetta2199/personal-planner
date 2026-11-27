@@ -38,8 +38,8 @@ export const HEADERS = [
 const LEGACY_HEADER_COUNT = 14
 const LAST_COL = String.fromCharCode('A'.charCodeAt(0) + HEADERS.length - 1)
 
-const TYPE_TO_SHEET: Record<InstrumentType, string> = { etf: 'ETF', stock: 'Azione', bond: 'Obbligazione' }
-const SHEET_TO_TYPE: Record<string, InstrumentType> = { etf: 'etf', azione: 'stock', obbligazione: 'bond', stock: 'stock', bond: 'bond' }
+const TYPE_TO_SHEET: Record<InstrumentType, string> = { etf: 'ETF', stock: 'Azione', bond: 'Obbligazione', crypto: 'Crypto' }
+const SHEET_TO_TYPE: Record<string, InstrumentType> = { etf: 'etf', azione: 'stock', obbligazione: 'bond', stock: 'stock', bond: 'bond', crypto: 'crypto', cripto: 'crypto' }
 
 export interface StoredInstrument {
   key: string
@@ -139,7 +139,7 @@ export function parseStored(input: unknown): { value?: StoredInstrument; error?:
   const key = str(raw.key)
   if (!category || key !== `${category}␟${subcategory}`) return { error: 'Chiave della posizione non valida.' }
   const i = (raw.instrument ?? {}) as Record<string, unknown>
-  const type = (['etf', 'stock', 'bond'] as const).find((t) => t === i.type) ?? 'etf'
+  const type = (['etf', 'stock', 'bond', 'crypto'] as const).find((t) => t === i.type) ?? 'etf'
   const instrument: InvestmentConfig = {
     type,
     ticker: str(i.ticker).toUpperCase().slice(0, 24),
