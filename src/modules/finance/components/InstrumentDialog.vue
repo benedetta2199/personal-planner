@@ -15,13 +15,15 @@ import { useLedgerStore } from '../store/ledgerStore'
 import { useInvestmentStore } from '../store/investmentStore'
 import { plainName } from '../presentation'
 
-const props = defineProps<{ open: boolean; category: string; subcategory: string | null }>()
+const props = defineProps<{ open: boolean; category: string; subcategory: string | null; categories?: string[] }>()
 const emit = defineEmits<{ close: []; saved: [key: string] }>()
 const finance = useFinanceStore()
 const ledger = useLedgerStore()
 const inv = useInvestmentStore()
 
 const creating = computed(() => props.subcategory === null)
+/** Categoria in cui creare la posizione: scelta fra quelle di investimento. */
+const cat = ref(props.category)
 const form = reactive({
   name: '',
   type: 'etf' as InstrumentType,
@@ -53,6 +55,7 @@ watch(
   (o) => {
     if (!o) return
     const c = existing.value
+    cat.value = props.category
     form.name = props.subcategory ?? ''
     form.type = c?.type ?? 'etf'
     form.ticker = c?.ticker ?? ''
@@ -155,9 +158,9 @@ async function save() {
   if (problems.length) return
   let sub = props.subcategory
   if (creating.value) {
-    const cat = ledger.findCategory('expense', props.category)
+    const category = ledger.findCategory('expense', cat.value)
     try {
-      if (cat) ledger.addSubcategory(cat.id, form.name)
+      if (category) ledger.addSubcategory(category.id, form.name)
     } catch (e) {
       errors.value = [(e as Error).message]
       return
@@ -165,7 +168,7 @@ async function save() {
     sub = form.name.trim()
   }
   saving.value = true
-  const key = subKey(props.category, sub!)
+  const key = subKey(creating.value ? cat.value : props.category, sub!)
   await inv.saveInstrumentData(key, cfg)
   saving.value = false
   emit('saved', key)
@@ -190,12 +193,18 @@ const TYPES: { value: InstrumentType; hint: string }[] = [
   { value: 'stock', hint: 'Singola società: prezzo giornaliero di borsa' },
   { value: 'bond', hint: 'BTP, titoli di stato, corporate: cedole e scadenza' },
 ]
-const title = computed(() => (creating.value ? `Nuovo investimento in ${plainName(props.category)}` : `Strumento «${plainName(props.subcategory ?? '')}»`))
+const title = computed(() => (creating.value ? `Nuovo investimento in ${plainName(cat.value)}` : `Strumento «${plainName(props.subcategory ?? '')}»`))
 </script>
 
 <template>
   <UiDialog :open="open" :title="title" :width="620" @close="emit('close')">
     <form id="instrument-form" class="ins" @submit.prevent="save">
+      <label v-if="creating && (categories?.length ?? 0) > 1" class="ins__field">
+        <span>Categoria</span>
+        <select v-model="cat" class="input">
+          <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+        </select>
+      </label>
       <label v-if="creating" class="ins__field">
         <span>Nome della posizione (sotto-categoria)</span>
         <input v-model="form.name" class="input" placeholder="Es. MSCI World" required />

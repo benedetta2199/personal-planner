@@ -22,6 +22,7 @@ import PurchaseDialog from '../components/PurchaseDialog.vue'
 import PlansPanel from '../components/PlansPanel.vue'
 import EntryDialog from '../components/EntryDialog.vue'
 import ValueAdjustDialog from '../components/ValueAdjustDialog.vue'
+import InvestmentCategoryDialog from '../components/InvestmentCategoryDialog.vue'
 import { categoryColor, plainName, subcategoryColor } from '../presentation'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 
@@ -212,14 +213,26 @@ const shareText = (r: number) => (r >= 0.999 ? '' : r <= 0.001 ? 'venduto' : `${
 const investmentCategory = computed(
   () => ledger.state.config.categories.find((c) => c.kind === 'expense' && c.defaultExpenseType === 'investment')?.name ?? null,
 )
+/** Tutte le categorie di uscita con tipologia «Investimento». */
+const investmentCategories = computed(() =>
+  ledger.state.config.categories.filter((c) => c.kind === 'expense' && c.defaultExpenseType === 'investment').map((c) => c.name),
+)
 const creatingNew = ref(false)
-function newInvestment() {
+const newCategory = ref<string | null>(null)
+function newInvestment(category: string | null = null) {
   // Al primo investimento la categoria viene creata da sola.
   if (!investmentCategory.value) ledger.addCategory('expense', 'Investimenti', { defaultExpenseType: 'investment', icon: '📈' })
+  newCategory.value = typeof category === 'string' ? category : null
   editing.value = null
   creatingNew.value = true
   dialog.value = true
 }
+/** Nuova categoria di investimento: appena creata si propone la prima posizione al suo interno. */
+const categoryOpen = ref(false)
+function onCategorySaved(name: string) {
+  newInvestment(name)
+}
+
 /** Dopo aver creato lo strumento si propone subito il primo acquisto. */
 function onInstrumentSaved(key: string) {
   inv.refresh()
@@ -311,8 +324,9 @@ const priceText = (p: Position) =>
       Aggiungi un investimento (ETF, azione o obbligazione) cercandolo per ISIN, poi registra il primo acquisto.
       Compaiono qui anche le uscite di tipologia «Investimento» del foglio.
       <template #actions>
-        <UiButton variant="primary" icon="plus" @click="newInvestment">Nuovo investimento</UiButton>
+        <UiButton variant="primary" icon="plus" @click="newInvestment()">Nuovo investimento</UiButton>
         <UiButton v-if="buyable.length" icon="plus" @click="buy()">Registra un acquisto</UiButton>
+        <UiButton variant="ghost" icon="plus" @click="categoryOpen = true">Nuova categoria</UiButton>
       </template>
     </UiEmpty>
     <div v-if="!inv.positions.length" class="iv__emptyplans">
@@ -335,7 +349,7 @@ const priceText = (p: Position) =>
               </div>
               <div class="port__actions">
                 <UiButton size="sm" variant="ghost" icon="refresh" :loading="inv.loading" :disabled="!inv.symbols.length" @click="inv.refresh(true)">Aggiorna</UiButton>
-                <UiButton size="sm" variant="ghost" icon="plus" @click="newInvestment">Nuovo investimento</UiButton>
+                <UiButton size="sm" variant="ghost" icon="plus" @click="newInvestment()">Nuovo investimento</UiButton>
                 <UiButton size="sm" icon="arrowUpRight" :disabled="!open.length" @click="sell()">Vendi</UiButton>
                 <UiButton size="sm" icon="plus" @click="saveback()">Saveback</UiButton>
                 <UiButton size="sm" variant="primary" icon="plus" @click="buy()">Acquista</UiButton>
@@ -406,6 +420,7 @@ const priceText = (p: Position) =>
             <header class="panel__head">
               <h2 id="iv-pos" class="panel__title">Investimenti <span class="muted small">{{ open.length }}</span></h2>
               <div class="pos__tools">
+                <UiButton size="sm" variant="ghost" icon="plus" @click="categoryOpen = true">Nuova categoria</UiButton>
                 <UiSegmented v-model="perfMode" label="Rendimento mostrato" :options="[{ value: 'total', label: 'Dall’acquisto' }, { value: 'today', label: 'Oggi' }]" />
                 <label class="pos__sort">
                   <span class="sr-only">Ordina per</span>
@@ -619,11 +634,13 @@ const priceText = (p: Position) =>
     <PurchaseDialog :open="purchaseOpen" :mode="tradeMode" :positions="tradeMode === 'sell' ? inv.positions : buyable" :position-key="purchaseKey" @close="purchaseOpen = false" />
     <InstrumentDialog
       :open="dialog"
-      :category="creatingNew ? investmentCategory ?? 'Investimenti' : editing ? splitSubKey(editing.key).category : ''"
+      :category="creatingNew ? newCategory ?? investmentCategory ?? 'Investimenti' : editing ? splitSubKey(editing.key).category : ''"
       :subcategory="creatingNew ? null : editing ? splitSubKey(editing.key).subcategory : ''"
       @close="dialog = false"
+      :categories="investmentCategories"
       @saved="onInstrumentSaved"
     />
+    <InvestmentCategoryDialog :open="categoryOpen" @close="categoryOpen = false" @saved="onCategorySaved" />
   </div>
 </template>
 
