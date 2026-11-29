@@ -73,6 +73,22 @@ table { border-collapse: collapse; width: 100%; }
 }
 .panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
 .panel__title { display: flex; align-items: center; gap: 12px; font-size: 1.1rem; font-weight: 500; }
+/* Pannelli collassabili (vedi core/ui/collapsiblePanels.ts): click sul titolo per comprimere/espandere. */
+.panel__title[data-collapsible] { cursor: pointer; user-select: none; border-radius: var(--radius-sm, 6px); }
+.panel__title[data-collapsible]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel__title[data-collapsible]::after {
+  content: '';
+  width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  opacity: .45;
+  transition: transform .15s ease, opacity .15s ease;
+}
+.panel__title[data-collapsible]:hover::after { opacity: .8; }
+.panel[data-collapsed] > .panel__title[data-collapsible]::after,
+.panel[data-collapsed] > .panel__head .panel__title[data-collapsible]::after { transform: rotate(-45deg); }
+.panel[data-collapsed] > :not(.panel__head) { display: none !important; }
+.panel[data-collapsed] > .panel__head { margin-bottom: 0; }
 .icon-chip {
   display: inline-grid;
   place-items: center;
