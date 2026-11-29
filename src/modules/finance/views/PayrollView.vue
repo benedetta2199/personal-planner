@@ -4,13 +4,14 @@ import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type PayrollRecord, type SalaryMatch } from '../domain'
+import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
 import EntryDialog from '../components/EntryDialog.vue'
 import { useLedgerStore, type EntryPrefill } from '../store/ledgerStore'
 import { formatDate, formatMoney } from '@/core/utils/format'
 import { readPayrollPdf } from '../data/localFiles'
 import {
   checkPayrollRecord,
+  fetchPreviousPayroll,
   MAX_PAYROLL_PDF_BYTES,
   PayrollApiError,
   savePayrollRecord,
@@ -34,7 +35,25 @@ interface PayrollDraft {
   sheetCheck: SheetCheck
   /** Conferma esplicita di sovrascrivere la riga esistente. */
   overwrite: boolean
+  /** Verifica della busta paga (ore, festività, domeniche, ratei, totali). */
+  audit: AuditState
 }
+
+interface AuditState {
+  open: boolean
+  loading: boolean
+  /** true quando la ricerca del cedolino precedente è stata fatta per il periodo attuale. */
+  loaded: boolean
+  previous: PreviousPayroll | null
+  /** Da dove arriva il cedolino precedente. */
+  source: 'session' | 'sheet' | null
+  /** Motivo per cui il cedolino precedente non è disponibile. */
+  missingReason: string
+  /** Ore lavorate di domenica dichiarate (null = non indicate). */
+  sundayHours: number | null
+}
+
+const newAudit = (): AuditState => ({ open: false, loading: false, loaded: false, previous: null, source: null, missingReason: '', sundayHours: null })
 
 type SheetCheck =
   | { state: 'idle' | 'checking' | 'new' }
@@ -203,6 +222,7 @@ async function readFiles(files: File[]) {
         saving: false,
         sheetCheck: { state: 'idle' },
         overwrite: false,
+        audit: newAudit(),
       })
       // Mostra subito il cedolino letto, senza attendere gli altri.
       drafts.value = [...loaded]
@@ -270,7 +290,11 @@ async function checkSheet(draft: PayrollDraft) {
 /** Ricontrolla dopo una modifica di periodo/tipo, senza una chiamata per ogni tasto. */
 function scheduleCheck(draft: PayrollDraft) {
   window.clearTimeout(checkTimers.get(draft))
-  checkTimers.set(draft, window.setTimeout(() => void checkSheet(draft), 450))
+  draft.audit.loaded = false
+  checkTimers.set(draft, window.setTimeout(() => {
+    void checkSheet(draft)
+    if (draft.audit.open) void loadPrevious(draft)
+  }, 450))
 }
 
 function existingLabel(existing: PayrollExistingRow) {
@@ -311,6 +335,95 @@ function setType(draft: PayrollDraft, event: Event) {
   scheduleCheck(draft)
 }
 
+// ---- Verifica della busta paga -----------------------------------------------------
+
+const monthLabel = (month: number) => new Intl.DateTimeFormat('it-IT', { month: 'long' }).format(new Date(2026, month - 1, 1))
+
+function previousPeriod(record: PayrollRecord): { year: number; month: number } | null {
+  if (!record.year || !record.month) return null
+  return record.month === 1 ? { year: record.year - 1, month: 12 } : { year: record.year, month: record.month - 1 }
+}
+
+const previousRuns = new WeakMap<PayrollDraft, number>()
+
+/** Cedolino ordinario del mese prima: prima tra quelli caricati ora, poi nel foglio Drive. */
+async function loadPrevious(draft: PayrollDraft) {
+  const audit = draft.audit
+  const period = previousPeriod(draft.record)
+  const run = (previousRuns.get(draft) ?? 0) + 1
+  previousRuns.set(draft, run)
+  audit.previous = null
+  audit.source = null
+  audit.missingReason = ''
+  const done = (reason = '') => {
+    audit.missingReason = reason
+    audit.loaded = true
+  }
+  if (!period) return done('periodo del cedolino non indicato')
+  const inSession = drafts.value.find((other) => other !== draft && other.record.type === 'Normale' && other.record.year === period.year && other.record.month === period.month)
+  if (inSession) {
+    audit.previous = { year: period.year, month: period.month, details: inSession.record.details }
+    audit.source = 'session'
+    return done()
+  }
+  if (!store.accessToken) return done('accedi per leggerlo dal foglio, oppure caricalo insieme a questo')
+  if (draft.record.month === 1) return done(`per gennaio caricalo insieme a questo (dicembre ${period.year})`)
+  audit.loading = true
+  try {
+    const { previous } = await fetchPreviousPayroll(draft.record, store.accessToken)
+    if (previousRuns.get(draft) !== run) return
+    if (previous) {
+      audit.previous = { year: previous.year, month: previous.month, details: previous.details }
+      audit.source = 'sheet'
+      done()
+    } else {
+      done(`non trovato nel foglio busta_paga_${period.year}`)
+    }
+  } catch (reason) {
+    if (previousRuns.get(draft) !== run) return
+    done(reason instanceof Error ? reason.message : String(reason))
+  } finally {
+    if (previousRuns.get(draft) === run) audit.loading = false
+  }
+}
+
+async function verify(draft: PayrollDraft) {
+  draft.audit.open = true
+  await loadPrevious(draft)
+}
+
+function auditChecks(draft: PayrollDraft): AuditCheck[] {
+  return auditPayroll(draft.record, { previous: draft.audit.previous, sundayHoursWorked: draft.audit.sundayHours })
+}
+
+function auditSummary(checks: AuditCheck[]): { tone: 'good' | 'warning' | 'critical'; label: string } {
+  const errors = checks.filter((c) => c.status === 'error').length
+  const warnings = checks.filter((c) => c.status === 'warning').length
+  if (errors) return { tone: 'critical', label: `${errors} ${errors === 1 ? 'anomalia' : 'anomalie'}${warnings ? ` · ${warnings} da controllare` : ''}` }
+  if (warnings) return { tone: 'warning', label: `${warnings} da controllare` }
+  return { tone: 'good', label: 'Nessuna anomalia' }
+}
+
+const AUDIT_ICONS: Record<AuditStatus, 'checkCircle' | 'alert' | 'error' | 'info'> = { ok: 'checkCircle', warning: 'alert', error: 'error', info: 'info' }
+
+function previousLabel(draft: PayrollDraft) {
+  const { previous, source, missingReason } = draft.audit
+  if (previous) return `Confronto con ${monthLabel(previous.month)} ${previous.year} (${source === 'session' ? 'caricato ora' : 'dal foglio Drive'}).`
+  const period = previousPeriod(draft.record)
+  return `Cedolino precedente${period ? ` (${monthLabel(period.month)} ${period.year})` : ''} non disponibile: ${missingReason}. I controlli che lo richiedono sono saltati.`
+}
+
+function setSundayHours(draft: PayrollDraft, event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  draft.audit.sundayHours = raw.trim() ? parseDecimal(raw) : null
+}
+
+/** Nota per il foglio: esito della verifica, eseguita anche se il bottone non è stato premuto. */
+async function notesForSave(draft: PayrollDraft): Promise<string> {
+  if (!draft.audit.loaded) await loadPrevious(draft)
+  return auditNotes(auditChecks(draft)) || 'Verifica: nessuna anomalia'
+}
+
 async function save(draft: PayrollDraft) {
   if (!isReady(draft.record)) {
     draft.error = 'Inserisci anno, mese e netto in busta prima di salvare.'
@@ -325,7 +438,8 @@ async function save(draft: PayrollDraft) {
   draft.saved = null
   try {
     const overwrite = draft.sheetCheck.state === 'exists' && draft.overwrite
-    const result = await savePayrollRecord(draft.record, store.accessToken, draft.file, { overwrite })
+    const notes = await notesForSave(draft)
+    const result = await savePayrollRecord({ ...draft.record, notes }, store.accessToken, draft.file, { overwrite })
     draft.saved = result
     savedItems.value = [{ key: `${draft.record.sourceHash}-${Date.now()}`, label: draftTitle(draft), year: draft.record.year, result }, ...savedItems.value]
     // La conferma resta visibile un istante sulla card, poi la card esce.
@@ -541,6 +655,39 @@ function onCardLeave(el: Element, done: () => void) {
           </div>
         </template>
       </section>
+      <section class="audit" aria-label="Verifica della busta paga">
+        <div class="audit__head">
+          <strong>Verifica della busta paga</strong>
+          <Transition name="pop" mode="out-in">
+            <UiBadge v-if="draft.audit.open && draft.audit.loaded" :key="auditSummary(auditChecks(draft)).label" :tone="auditSummary(auditChecks(draft)).tone">{{ auditSummary(auditChecks(draft)).label }}</UiBadge>
+          </Transition>
+          <UiButton size="sm" :variant="draft.audit.open ? 'secondary' : 'primary'" :icon="draft.audit.open ? 'refresh' : 'checkCircle'" :loading="draft.audit.loading" @click="verify(draft)">
+            {{ draft.audit.open ? 'Ripeti verifica' : 'Verifica busta paga' }}
+          </UiButton>
+        </div>
+        <p v-if="!draft.audit.open" class="muted small">Controlla le ore rispetto al cedolino precedente, le festività (anche di domenica), il lavoro domenicale, ferie/permessi e i totali.</p>
+        <template v-else-if="draft.audit.loaded">
+          <p class="muted small">{{ previousLabel(draft) }}</p>
+          <label class="audit__sunday small">
+            <span class="secondary">Ore lavorate di domenica nel mese (facoltativo)</span>
+            <input class="input" type="number" min="0" step="0.5" placeholder="—" :value="draft.audit.sundayHours ?? ''" @input="setSundayHours(draft, $event)" />
+          </label>
+          <ul class="audit__list">
+            <li v-for="item in auditChecks(draft)" :key="item.id" class="audit__item" :class="`audit__item--${item.status}`">
+              <UiIcon :name="AUDIT_ICONS[item.status]" :size="17" class="audit__icon" />
+              <div class="audit__body">
+                <strong class="small">{{ item.title }}</strong>
+                <p class="small">{{ item.message }}</p>
+                <details v-if="item.notes.length" class="audit__notes">
+                  <summary class="small muted">Dettagli del calcolo</summary>
+                  <ul class="small muted"><li v-for="note in item.notes" :key="note">{{ note }}</li></ul>
+                </details>
+              </div>
+            </li>
+          </ul>
+          <p class="muted small">Al salvataggio le anomalie vengono scritte nella colonna «Note» del foglio.</p>
+        </template>
+      </section>
       <ul v-if="draft.warnings.length" class="warnings">
         <li v-for="warning in draft.warnings" :key="warning">{{ warning }}</li>
       </ul>
@@ -711,6 +858,27 @@ function onCardLeave(el: Element, done: () => void) {
 .salary__diff { color: var(--negative); }
 .salary__others { margin: 6px 0 0; padding-left: 18px; }
 .salary__add { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: var(--space-3); }
+.audit { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.audit__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.audit__head strong { margin-right: auto; }
+.audit > p { margin: 8px 0 0; }
+.audit__sunday { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: var(--space-3); }
+.audit__sunday .input { width: 110px; }
+.audit__list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.audit__item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius); background: var(--surface); border-left: 3px solid var(--border); animation: fade-down 220ms ease; }
+.audit__item p { margin: 2px 0 0; color: var(--text-secondary); }
+.audit__item--ok { border-left-color: var(--positive); }
+.audit__item--ok .audit__icon { color: var(--positive); }
+.audit__item--warning { border-left-color: var(--status-warning); }
+.audit__item--warning .audit__icon { color: var(--status-warning); }
+.audit__item--error { border-left-color: var(--negative); }
+.audit__item--error .audit__icon { color: var(--negative); }
+.audit__item--info .audit__icon { color: var(--text-secondary); }
+.audit__icon { margin-top: 1px; }
+.audit__body { min-width: 0; }
+.audit__notes { margin-top: 4px; }
+.audit__notes summary { cursor: pointer; }
+.audit__notes ul { margin: 4px 0 0; padding-left: 18px; }
 .details { margin-top: var(--space-4); }
 .details summary { cursor: pointer; }
 .warnings { margin: var(--space-3) 0 0; padding-left: 20px; color: var(--text-secondary); font-size: 0.85rem; }

@@ -4,12 +4,14 @@ import { DriveError } from './googleDrive.js'
 import {
   checkPayroll,
   decodePayrollPdf,
+  findPreviousPayroll,
   PayrollDuplicateError,
   PayrollSheetError,
   savePayroll,
   validatePayrollRecord,
   type PayrollCheckOutcome,
   type PayrollExistingRow,
+  type PreviousPayrollOutcome,
   type PayrollSaveOutcome,
 } from './payrollSheets.js'
 
@@ -23,6 +25,7 @@ export interface PayrollSaveRequest {
 export type PayrollSaveBody =
   | ({ ok: true; recordKey: string } & PayrollSaveOutcome)
   | ({ ok: true; recordKey: string; mode: 'check' } & PayrollCheckOutcome)
+  | ({ ok: true; recordKey: string; mode: 'previous' } & PreviousPayrollOutcome)
   | { ok: false; code: string; message: string; existing?: PayrollExistingRow; sheetUrl?: string }
 
 export interface PayrollSaveResponse {
@@ -61,6 +64,17 @@ export async function handlePayrollSave(request: PayrollSaveRequest): Promise<Pa
     try {
       const outcome = await checkPayroll(request.env, record)
       return { status: 200, body: { ok: true, mode: 'check', recordKey: record.recordKey, ...outcome } }
+    } catch (error) {
+      return toFailure(error)
+    }
+  }
+
+  // mode "previous": cedolino ordinario del mese prima, per la verifica. Non scrive nulla.
+  if (body.mode === 'previous') {
+    if (!record) return fail(400, 'invalid_record', 'Cedolino non valido: servono periodo e tipo busta.')
+    try {
+      const outcome = await findPreviousPayroll(request.env, record)
+      return { status: 200, body: { ok: true, mode: 'previous', recordKey: record.recordKey, ...outcome } }
     } catch (error) {
       return toFailure(error)
     }

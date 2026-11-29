@@ -11,7 +11,7 @@ vi.mock('google-auth-library', () => {
   return { JWT: Client, OAuth2Client: Client }
 })
 
-import { buildRow, checkPayroll, decodePayrollPdf, savePayroll } from './payrollSheets.js'
+import { buildRow, checkPayroll, decodePayrollPdf, findPreviousRow, savePayroll, validatePayrollRecord } from './payrollSheets.js'
 
 const env = {
   GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder',
@@ -172,5 +172,26 @@ describe('payroll PDF validation', () => {
       savedAt: 'now',
     })
     expect(row).toEqual(['Marzo', 2026, 1257.46])
+  })
+})
+
+describe('payroll audit support', () => {
+  it('finds the previous ordinary payslip in the sheet, ignoring extra months', () => {
+    const rows = [
+      ['Mese', 'Anno', 'Tipo_Busta', 'Ore_Lavorate', 'Ferie_Maturate', 'Netto_Busta', 'Note'],
+      ['Febbraio', 2026, 'Quattordicesima', '', '', 400, ''],
+      ['Febbraio', 2026, 'Normale', 168, '14,41666', 1600, ''],
+    ]
+    expect(findPreviousRow(rows, record)).toEqual({ row: 3, year: 2026, month: 2, details: { Ore_Lavorate: 168, Ferie_Maturate: 14.41666, Netto_Busta: 1600 } })
+    expect(findPreviousRow(rows, { year: 2026, month: 1 })).toBeNull()
+  })
+
+  it('writes the audit notes in the Note column and keeps them out when not audited', () => {
+    const validated = validatePayrollRecord({ ...record, notes: '❌ Ore conteggiate: 167 h invece di 168 h' })
+    expect(validated?.notes).toBe('❌ Ore conteggiate: 167 h invece di 168 h')
+    const row = buildRow(['Mese', 'Note'], ['Marzo', 'vecchia nota'], { record: validated!, pdfUrl: null, savedAt: 'now' })
+    expect(row).toEqual(['Marzo', '❌ Ore conteggiate: 167 h invece di 168 h'])
+    expect(buildRow(['Mese', 'Note'], ['Marzo', 'vecchia nota'], { record, pdfUrl: null, savedAt: 'now' })).toEqual(['Marzo', 'vecchia nota'])
+    expect(validatePayrollRecord({ ...record, notes: 42 })).toBeNull()
   })
 })

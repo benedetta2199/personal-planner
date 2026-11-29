@@ -27,6 +27,14 @@ export interface PayrollCheckResult {
   sheetUrl: string | null
 }
 
+/** Cedolino ordinario del mese precedente letto dal foglio (valori in euro/ore). */
+export interface PayrollPreviousRow {
+  row: number
+  year: number
+  month: number
+  details: Record<string, number>
+}
+
 export class PayrollApiError extends Error {
   constructor(
     public readonly code: string,
@@ -51,6 +59,7 @@ async function toBase64(file: File): Promise<string> {
 }
 
 type ApiBody = Partial<PayrollSaveResult & PayrollCheckResult> & {
+  previous?: PayrollPreviousRow | null
   ok?: boolean
   code?: string
   message?: string
@@ -88,6 +97,12 @@ async function callPayrollApi(payload: unknown, accessToken: string, failure: st
 export async function checkPayrollRecord(record: PayrollRecord, accessToken: string): Promise<PayrollCheckResult> {
   const body = await callPayrollApi({ record, mode: 'check' }, accessToken, 'Impossibile verificare il foglio dei cedolini.')
   return { exists: Boolean(body.exists), existing: body.existing ?? null, sheetUrl: body.sheetUrl ?? null }
+}
+
+/** Legge dal foglio il cedolino ordinario del mese precedente (per la verifica). Non scrive nulla. */
+export async function fetchPreviousPayroll(record: PayrollRecord, accessToken: string): Promise<{ previous: PayrollPreviousRow | null; sheetUrl: string | null }> {
+  const body = await callPayrollApi({ record, mode: 'previous' }, accessToken, 'Impossibile leggere il cedolino precedente dal foglio.')
+  return { previous: body.previous ?? null, sheetUrl: body.sheetUrl ?? null }
 }
 
 /**

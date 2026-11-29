@@ -339,7 +339,7 @@ const priceText = (p: Position) =>
           <!-- Valore e grafico ------------------------------------------------>
           <section class="panel port" aria-labelledby="iv-value">
             <div class="port__head">
-              <div>
+              <div class="port__summary">
                 <p id="iv-value" class="port__label">Portafoglio</p>
                 <p class="port__value big-num num">{{ m(shownValue) }}</p>
                 <p class="port__perf num" :class="tone(shown.abs)">
@@ -651,14 +651,20 @@ const priceText = (p: Position) =>
 
 /* Riepilogo + grafico */
 .port { padding: 24px 26px 18px; }
-.port__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.port__actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.port__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+/*
+ * Durante l'hover sul grafico valore e rendimento cambiano a ogni punto: il blocco del valore ha
+ * una base fissa, così la sua larghezza non sposta i pulsanti (che andrebbero a capo cambiando altezza).
+ */
+.port__summary { flex: 1 1 260px; min-width: 0; }
+.port__actions { flex: 0 1 auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .pos__btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .port__label { color: var(--text-secondary); font-size: 0.92rem; }
 .port__value { font-size: clamp(2.2rem, 4.6vw, 3.4rem); margin-top: 4px; }
-.port__perf { margin-top: 6px; font-size: 0.98rem; font-weight: 500; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+/* Sempre su una riga: andando a capo cambierebbe l'altezza e il grafico salterebbe. */
+.port__perf { margin-top: 6px; font-size: 0.98rem; font-weight: 500; display: flex; flex-wrap: nowrap; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 .port__pct { font-weight: 500; }
-.port__when { color: var(--text-muted); font-weight: 400; font-size: 0.88rem; }
+.port__when { color: var(--text-muted); font-weight: 400; font-size: 0.88rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .port__nochart { padding: 60px 0; text-align: center; }
 .port__meta { margin-top: 12px; }
 

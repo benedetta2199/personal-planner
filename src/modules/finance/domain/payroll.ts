@@ -23,6 +23,8 @@ export interface PayrollRecord {
    */
   details: Record<string, number>
   sourceHash: string
+  /** Esito della verifica (anomalie), salvato nella colonna "Note" del foglio. */
+  notes?: string
 }
 
 export interface PayrollExtraction {
@@ -57,6 +59,10 @@ export const PAYROLL_COLUMNS = [
   'Ore_Ferie_Godute', 'Compenso_Ferie_Godute',
   'Paga_Oraria_Mensilita_Aggiuntiva', 'Ore_Mensilita_Aggiuntiva', 'Importo_Mensilita_Aggiuntiva',
   'Imponibile_TassAut', 'IRPEF_Lorda_TassAut', 'Ritenute_IRPEF_TassAut',
+  // Voci aggiunte dall'app (in coda, così i fogli esistenti restano compatibili).
+  'Ore_Permessi_Goduti', 'Compenso_Permessi_Goduti',
+  'Paga_Giornaliera_Festivita_Non_Godute', 'Giorni_Festivita_Non_Godute', 'Compenso_Festivita_Non_Godute',
+  'Ore_Lavoro_Domenicale', 'Compenso_Lavoro_Domenicale', 'Ore_Maggiorazione_Domenicale', 'Importo_Maggiorazione_Domenicale',
 ] as const
 
 /** Colonne numeriche (tutte tranne quelle di periodo/tipo). */
@@ -162,8 +168,32 @@ function extractBlocco1(text: string, d: Details) {
   grab(text, new RegExp(`Z00001\\s*Retribuzione\\s+${N}\\s+${N}\\s*ORE\\s+${N}`), ['Paga_Oraria', 'Ore_Lavorate', 'Compenso'], d)
   grab(text, new RegExp(`Z00250\\s*Ferie godute\\s+${N}\\s+${N}\\s*ORE\\s+${N}`), [null, 'Ore_Ferie_Godute', 'Compenso_Ferie_Godute'], d)
   grab(text, new RegExp(`ZP0100\\s*-?\\s*Festivita'?\\s*godute\\s+${N}\\s*ORE`, 'i'), ['Ore_Festivita_Godute'], d)
+  grab(text, new RegExp(`Z00260\\s*Permessi[^\\d\\n]*?goduti\\s+${N}\\s+${N}\\s*ORE\\s+${N}`, 'i'), [null, 'Ore_Permessi_Goduti', 'Compenso_Permessi_Goduti'], d)
+  // Festività cadute di domenica: pagate a giornata, es. "Z01138 Festivita' non godute 68,60577 1,00000 GG 68,61".
+  grab(text, new RegExp(`Festivita'?\\s*non\\s*godute\\s+${N}\\s+${N}\\s*GG\\s+${N}`, 'i'), ['Paga_Giornaliera_Festivita_Non_Godute', 'Giorni_Festivita_Non_Godute', 'Compenso_Festivita_Non_Godute'], d)
+  extractSundayWork(text, d)
   grab(text, new RegExp(`Z02001\\s*Assenza assunti/dimessi\\s+${N}\\s+${N}\\s*ORE\\s+${N}`), [null, 'Ore_Sottratte', 'Compenso_Sottratto'], d)
   grab(text, new RegExp(`000777.*?Retribuzione Variabile.*?${N}`), ['Retribuzione_Variabile'], d)
+}
+
+/**
+ * Voci di lavoro domenicale (codice variabile a seconda dell'azienda): una riga con
+ * "domenic" nella descrizione. Se contiene "magg" è la sola maggiorazione, altrimenti
+ * il compenso delle ore lavorate di domenica. Es. "Z00120 Magg. lav. domenicale 30% 10,61756 8,00000 ORE 25,48".
+ */
+function extractSundayWork(text: string, d: Details) {
+  for (const line of text.split('\n')) {
+    if (!/domenic/i.test(line)) continue
+    const isPremium = /magg/i.test(line)
+    const [hoursColumn, amountColumn] = isPremium
+      ? ['Ore_Maggiorazione_Domenicale', 'Importo_Maggiorazione_Domenicale']
+      : ['Ore_Lavoro_Domenicale', 'Compenso_Lavoro_Domenicale']
+    const withHours = new RegExp(`${N}\\s*ORE\\s+${N}\\s*$`, 'i').exec(line)
+    const hours = cleanNum(withHours?.[1])
+    const amount = cleanNum(withHours?.[2] ?? /(\d[\d.,]*)\s*$/.exec(line)?.[1])
+    if (hours !== null) d[hoursColumn] = (d[hoursColumn] ?? 0) + hours
+    if (amount !== null) d[amountColumn] = Math.round(((d[amountColumn] ?? 0) + amount) * 100) / 100
+  }
 }
 
 /** Tredicesima/quattordicesima: riconosciute dalla voce "13ma/14ma Mensilita'". */

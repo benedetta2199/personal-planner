@@ -34,9 +34,9 @@ export const MAX_PDF_BYTES = 3 * 1024 * 1024
 const MONTH_NAMES = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre']
 
 /** Intestazioni usate quando il foglio è nuovo (stesse colonne del dataset storico del notebook). */
-export const DEFAULT_HEADERS = [...PAYROLL_COLUMNS, 'Link_PDF', 'Impronta_PDF', 'Data_Salvataggio']
+export const DEFAULT_HEADERS = [...PAYROLL_COLUMNS, 'Link_PDF', 'Impronta_PDF', 'Data_Salvataggio', 'Note']
 /** Colonne tecniche aggiunte in coda a un foglio esistente se mancano (insieme a quelle del dataset). */
-const APP_HEADERS = ['Link_PDF', 'Impronta_PDF', 'Data_Salvataggio']
+const APP_HEADERS = ['Link_PDF', 'Impronta_PDF', 'Data_Salvataggio', 'Note']
 
 export class PayrollSheetError extends Error {
   constructor(
@@ -130,6 +130,8 @@ const COLUMN_VALUES: Record<string, (ctx: RowContext) => Cell | undefined> = {
   linkpdf: ({ pdfUrl }) => pdfUrl ?? undefined,
   improntapdf: ({ record }) => record.sourceHash,
   datasalvataggio: ({ savedAt }) => savedAt,
+  // Esito della verifica del cedolino; assente = verifica non eseguita, la nota esistente resta.
+  note: ({ record }) => record.notes ?? undefined,
 }
 
 /** Colonna normalizzata → nome della voce in record.details. */
@@ -177,6 +179,8 @@ export function validatePayrollRecord(input: unknown): PayrollRecord | null {
       details[column] = value
     }
   }
+  if (raw.notes !== undefined && raw.notes !== null && typeof raw.notes !== 'string') return null
+  const notes = typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 5000) : undefined
   const key = `${year}-${String(month).padStart(2, '0')}-${type.toLowerCase().replace(/[^a-z0-9]/g, '')}`
   return {
     recordKey: key,
@@ -195,6 +199,7 @@ export function validatePayrollRecord(input: unknown): PayrollRecord | null {
     permitsRemaining: values.permitsRemaining,
     details,
     sourceHash,
+    ...(notes !== undefined ? { notes } : {}),
   }
 }
 
@@ -263,6 +268,39 @@ export function findExistingRowIndex(rows: unknown[][], record: PayrollRecord): 
   return { index: -1, match: 'period' }
 }
 
+/** Valore di cella → numero (accetta anche "1.234,56"); null se vuoto o non numerico. */
+function sheetNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
+  const raw = String(value).trim()
+  const parsed = typeof value === 'number' ? value : Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** Cedolino ordinario del mese prima, letto dal foglio (stesso anno). */
+export interface PreviousPayrollRow {
+  row: number
+  year: number
+  month: number
+  details: Record<string, number>
+}
+
+/** Cerca nelle righe del foglio il cedolino ordinario del mese precedente a `record`. */
+export function findPreviousRow(rows: unknown[][], record: Pick<PayrollRecord, 'year' | 'month'>): PreviousPayrollRow | null {
+  if (!record.year || !record.month || record.month === 1) return null
+  const columns = headerColumns(rows)
+  if (!columns.has('anno') || !columns.has('mese')) return null
+  const target = { year: record.year, month: record.month - 1, type: 'Normale' } as PayrollRecord
+  const index = rows.findIndex((row, i) => i > 0 && matchesRecord(row, columns, target))
+  if (index < 1) return null
+  const details: Record<string, number> = {}
+  for (const [key, i] of columns) {
+    const column = DETAIL_COLUMNS.get(key)
+    const parsed = column ? sheetNumber(rows[index][i]) : null
+    if (column && parsed !== null) details[column] = parsed
+  }
+  return { row: index + 1, year: target.year!, month: target.month!, details }
+}
+
 export function describeExistingRow(rows: unknown[][], index: number, match: 'period' | 'pdf'): PayrollExistingRow {
   const columns = headerColumns(rows)
   const row = rows[index] ?? []
@@ -271,12 +309,7 @@ export function describeExistingRow(rows: unknown[][], index: number, match: 'pe
     return i === undefined ? undefined : row[i]
   }
   const text = (value: unknown) => (value === undefined || value === null ? '' : String(value))
-  const number = (value: unknown) => {
-    if (value === undefined || value === null || value === '') return null
-    const raw = String(value).trim()
-    const parsed = typeof value === 'number' ? value : Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw)
-    return Number.isFinite(parsed) ? parsed : null
-  }
+  const number = sheetNumber
   const month = cell('mese')
   return {
     row: index + 1,
@@ -479,6 +512,22 @@ export async function checkPayroll(env: Record<string, string | undefined>, reco
   const { index, match } = findExistingRowIndex(rows, record)
   const existing = index >= 1 ? describeExistingRow(rows, index, match) : null
   return { exists: Boolean(existing), existing, sheetUrl: sheet.url }
+}
+
+export interface PreviousPayrollOutcome {
+  previous: PreviousPayrollRow | null
+  sheetUrl: string
+}
+
+/**
+ * Cedolino ordinario del mese precedente, per la verifica. Gennaio non viene cercato:
+ * starebbe nel foglio dell'anno prima, che non si vuole creare solo per leggerlo.
+ */
+export async function findPreviousPayroll(env: Record<string, string | undefined>, record: PayrollRecord): Promise<PreviousPayrollOutcome> {
+  const { storage, sheet } = await openPayrollSheet(env, record)
+  if (record.month === 1) return { previous: null, sheetUrl: sheet.url }
+  const { rows } = await storage.readFirstTab(sheet.id)
+  return { previous: findPreviousRow(rows, record), sheetUrl: sheet.url }
 }
 
 export interface SavePayrollOptions {
