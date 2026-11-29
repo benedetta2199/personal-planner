@@ -35,6 +35,10 @@ export interface StatementRow {
   status: string
   /** Interessi del mese sommati in una sola riga (come nel foglio). */
   interest?: boolean
+  /** Numero di accrediti sommati in una riga di interessi aggregata. */
+  accruals?: number
+  /** File da cui proviene la riga: ogni file definisce un periodo coperto dall'estratto. */
+  file?: string
 }
 
 export interface FileIssue {
@@ -71,6 +75,8 @@ export interface ReconciliationItem {
   amountDifference?: number
   /** Giorni tra la data dell'estratto e quella del foglio (estratto − foglio). */
   dateDifference?: number
+  /** L'estratto indica un trasferimento tra conti, il foglio un'entrata o un'uscita. */
+  kindMismatch?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -127,6 +133,18 @@ export function statementDate(value: unknown): string | null {
   if (!match) return null
   const month = MONTHS[match[2].toLocaleLowerCase('it')]
   return month ? parseDate(`${match[3]}-${month}-${match[1]}`) : null
+}
+
+/** Valuta dal simbolo scritto accanto a un importo (anche «€» corrotto dalla codifica in «â‚¬»). */
+function symbolCurrency(...values: unknown[]): string | null {
+  for (const value of values) {
+    const raw = text(value)
+    if (!raw) continue
+    if (/€|â‚¬/.test(raw)) return 'EUR'
+    if (/£|Â£/.test(raw)) return 'GBP'
+    if (/\$/.test(raw)) return 'USD'
+  }
+  return null
 }
 
 /** Importo anche con simboli di valuta corrotti dalla codifica (es. «200,07â‚¬» di Revolut). */
@@ -220,21 +238,28 @@ export function parseStatementRows(rows: unknown[][], provider: StatementProvide
 
   const records: StatementRow[] = []
   const seen = new Set<string>()
+  /** Occorrenze di ogni impronta nel file: due operazioni identiche nello stesso giorno restano distinte. */
+  const occurrences = new Map<string, number>()
   const interests = new Map<string, RawStatement[]>()
   for (const r of raws) {
     if (r.interest) {
+      // Gli interessi di un mese si sommano (al netto delle ritenute): una sola riga per conto, valuta e mese.
       const key = `${r.account}|${r.currency}|${r.date.slice(0, 7)}`
       interests.set(key, [...(interests.get(key) ?? []), r])
       continue
     }
-    const fingerprint = `${r.date}|${normalizeKey(r.account)}|${r.signed}|${r.currency}|${normalizeKey(r.description)}`
-    const id = r.id || `${provider}-${r.row}-${fingerprint}`
     if (r.id && seen.has(r.id)) {
       issues.push({ severity: 'warning', row: r.row, code: 'duplicate_statement_row', message: 'Operazione ripetuta nello stesso estratto: ignorata.' })
       continue
     }
+    // Senza ID nativo l'identità dipende solo dal contenuto (non dal numero di riga), così la stessa
+    // operazione presente in due export sovrapposti ha lo stesso id ed è riconosciuta come duplicata.
+    const fingerprint = `${r.date}|${normalizeKey(r.account)}|${r.signed}|${r.currency}|${normalizeKey(r.description)}`
+    const nth = (occurrences.get(fingerprint) ?? 0) + 1
+    occurrences.set(fingerprint, nth)
+    const id = r.id || `${provider}-${fingerprint}-${nth}`
     seen.add(id)
-    records.push(toRecord(provider, r, id))
+    records.push(toRecord(provider, fileName, r, id))
   }
   // Interessi: una riga al mese, alla data dell'ultimo accredito (come nel foglio).
   for (const [key, group] of interests) {
@@ -242,14 +267,16 @@ export function parseStatementRows(rows: unknown[][], provider: StatementProvide
     if (total === 0) continue
     const last = group.reduce((a, b) => (b.date > a.date ? b : a))
     const month = last.date.slice(0, 7)
-    records.push(
-      toRecord(
+    records.push({
+      ...toRecord(
         provider,
+        fileName,
         { ...last, row: group[0].row, signed: total, kind: 'income', description: `Interessi ${last.account} ${month} (${group.length} accrediti)` },
         `${provider}-interessi-${normalizeKey(key)}`,
         true,
       ),
-    )
+      accruals: group.length,
+    })
   }
   records.sort((a, b) => a.date.localeCompare(b.date) || a.row - b.row)
   return { records, issues }
@@ -288,6 +315,8 @@ export function mergeInterestRows(rows: StatementRow[]): StatementRow[] {
     }
     const last = group.reduce((a, b) => (b.date > a.date ? b : a))
     const total = group.reduce((s, r) => s + r.amount, 0)
+    // Una riga già aggregata vale per tutti gli accrediti che contiene.
+    const accruals = group.reduce((n, r) => n + (r.accruals ?? 1), 0)
     const month = last.date.slice(0, 7)
     merged.push({
       ...last,
@@ -295,18 +324,20 @@ export function mergeInterestRows(rows: StatementRow[]): StatementRow[] {
       row: Math.min(...group.map((r) => r.row)),
       amount: total,
       kind: last.direction === 'in' ? 'income' : last.kind,
-      description: `Interessi ${last.account} ${month} (${group.length} accrediti)`,
+      description: `Interessi ${last.account} ${month} (${accruals} accrediti)`,
       interest: true,
+      accruals,
     })
   }
   return [...rest, ...merged].sort((a, b) => a.date.localeCompare(b.date) || a.row - b.row)
 }
 
-function toRecord(provider: StatementProvider, r: RawStatement, id: string, interest = false): StatementRow {
+function toRecord(provider: StatementProvider, file: string, r: RawStatement, id: string, interest = false): StatementRow {
   return {
     id,
     row: r.row,
     provider,
+    file,
     date: r.date,
     kind: r.kind,
     direction: r.signed < 0 ? 'out' : 'in',
@@ -356,18 +387,22 @@ function readRow(provider: StatementProvider, row: unknown[], header: unknown[],
 
   if (provider === 'revolut-savings') {
     const date = statementDate(get(row, 'date'))
-    const incoming = Math.abs(statementAmount(cell(row, header, 'entrate')) ?? 0)
-    const outgoing = Math.abs(statementAmount(cell(row, header, 'uscite')) ?? 0)
+    const incomingCell = cell(row, header, 'entrate')
+    const outgoingCell = cell(row, header, 'uscite')
+    const incoming = Math.abs(statementAmount(incomingCell) ?? 0)
+    const outgoing = Math.abs(statementAmount(outgoingCell) ?? 0)
     const signed = incoming - outgoing
     if (signed === 0) return 'skip'
     if (!date) return null
     const isInterest = /interess|interest/i.test(description)
+    // L'estratto non ha una colonna della valuta: la si ricava dal simbolo accanto agli importi.
+    const currency = parseCurrency(get(row, 'currency')) ?? symbolCurrency(incomingCell, outgoingCell, cell(row, header, 'saldo')) ?? 'EUR'
     return {
       date,
       signed,
       kind: isInterest ? 'income' : 'transfer',
       account: REVOLUT_SAVINGS_ACCOUNT,
-      currency: 'EUR',
+      currency,
       description,
       status: 'COMPLETATO',
       id: '',
@@ -385,7 +420,10 @@ function readRow(provider: StatementProvider, row: unknown[], header: unknown[],
     const amount = statementAmount(get(row, 'amount'))
     if (amount === 0) return 'skip'
     if (!date || amount === null) return null
-    const signed = amount + (statementAmount(cell(row, header, 'fee')) ?? 0) + (statementAmount(cell(row, header, 'tax')) ?? 0)
+    // La commissione è sempre un costo, qualunque segno abbia nel file (come per Revolut);
+    // la tassa invece mantiene il segno, perché può essere anche un rimborso.
+    const fee = Math.abs(statementAmount(cell(row, header, 'fee')) ?? 0)
+    const signed = amount - fee + (statementAmount(cell(row, header, 'tax')) ?? 0)
     const name = text(cell(row, header, 'name'))
     const fullDescription = description || name
     const currency = parseCurrency(get(row, 'currency')) ?? 'EUR'
@@ -465,10 +503,19 @@ export function suggestAccount(label: string, accounts: { name: string; aliases?
 
 /** Finestra (giorni) per le date sfasate: come nel notebook. */
 export const NEAR_DAYS = 3
-/** Differenza d'importo sempre considerata «stessa operazione» (commissioni, arrotondamenti). */
+/** Finestra (giorni) entro cui due movimenti con importo diverso possono essere la stessa operazione. */
+const AMOUNT_MISMATCH_DAYS = 1
+/**
+ * Differenza d'importo considerata «stessa operazione» anche con descrizioni diverse (commissioni,
+ * arrotondamenti): al più 50 centesimi e al più il 10% dell'importo, così due spese piccole e diverse
+ * (es. 0,20 € e 0,60 €) non passano per un errore di battitura.
+ */
 const SMALL_DIFF = 50
+const SMALL_DIFF_RATIO = 0.1
 const MAX_GROUP = 5
 const MAX_GROUP_CANDIDATES = 14
+/** File dello stesso conto separati da al più questi giorni coprono un periodo continuo. */
+const PERIOD_GAP_DAYS = 7
 
 const norm = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('it')
 
@@ -476,17 +523,45 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000)
 }
 
+/** Parole che non distinguono un'operazione da un'altra: tipo di pagamento, valute, preposizioni, forme societarie. */
+const STOPWORDS = new Set([
+  'pagamento', 'pagamenti', 'payment', 'carta', 'card', 'bonifico', 'bonifici', 'sepa', 'pos', 'addebito', 'accredito',
+  'acquisto', 'operazione', 'transazione', 'transaction', 'trasferimento', 'transfer', 'conto', 'account',
+  'eur', 'euro', 'usd', 'gbp', 'chf', 'the', 'and', 'from', 'per', 'con', 'del', 'della', 'dei', 'dal', 'dalla',
+  'sul', 'sulla', 'alla', 'allo', 'presso', 'via', 'srl', 'spa', 'snc', 'sas', 'ltd', 'inc', 'gmbh', 'www', 'com',
+])
+
+interface DescriptionProfile {
+  /** Parole significative concatenate. */
+  key: string
+  tokens: Set<string>
+}
+const profiles = new Map<string, DescriptionProfile>()
+
+function profile(description: string): DescriptionProfile {
+  let p = profiles.get(description)
+  if (!p) {
+    const words = description.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? []
+    const significant = words.filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !STOPWORDS.has(w))
+    p = { key: significant.join(''), tokens: new Set(significant) }
+    if (profiles.size > 5000) profiles.clear()
+    profiles.set(description, p)
+  }
+  return p
+}
+
+/**
+ * Descrizioni della stessa controparte: uguali, una contenuta nell'altra (es. «Conad» e «CONAD
+ * SUPERSTORE»), oppure con almeno metà delle parole significative in comune rispetto alla descrizione
+ * più lunga. Numeri (anni, codici carta) e parole generiche («pagamento», «carta», «EUR», «conto»…) non contano.
+ */
 export function descriptionsMatch(a: string, b: string): boolean {
-  const left = normalizeKey(a)
-  const right = normalizeKey(b)
-  if (!left || !right) return false
-  if (left === right || (Math.min(left.length, right.length) >= 4 && (left.includes(right) || right.includes(left)))) return true
-  const tokens = (s: string) => new Set(s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
-  const at = tokens(a)
-  const bt = tokens(b)
-  if (!at.size || !bt.size) return false
-  const overlap = [...at].filter((t) => bt.has(t)).length
-  return overlap / Math.min(at.size, bt.size) >= 0.5
+  const left = profile(a)
+  const right = profile(b)
+  if (!left.key || !right.key) return false
+  if (left.key === right.key || (Math.min(left.key.length, right.key.length) >= 4 && (left.key.includes(right.key) || right.key.includes(left.key)))) return true
+  const overlap = [...left.tokens].filter((t) => right.tokens.has(t)).length
+  return overlap / Math.max(left.tokens.size, right.tokens.size) >= 0.5
 }
 
 /** Movimenti del foglio scomposti per conto: un trasferimento ha un lato in uscita e uno in entrata. */
@@ -505,64 +580,265 @@ export function ledgerSides(operations: Operation[]): LedgerSide[] {
 
 const signedAmount = (s: StatementRow) => (s.direction === 'out' ? -s.amount : s.amount)
 const sideKey = (s: LedgerSide) => `${s.op.id}|${s.direction}`
-export const statementKey = (s: StatementRow) => `${s.provider}|${s.id}`
+/**
+ * Identità di una riga dell'estratto. Gli interessi aggregati di un mese con lo stesso importo sono
+ * la stessa riga da qualunque estratto provengano (es. gli interessi del Deposito sono sia
+ * nell'estratto Revolut sia in quello dei depositi): così non vengono contati due volte. Con importi
+ * diversi restano distinti, perché i due file possono coprire parti diverse del mese.
+ */
+export const statementKey = (s: StatementRow) =>
+  s.interest ? `interessi|${norm(s.account)}|${s.currency}|${s.direction}|${s.date.slice(0, 7)}|${s.amount}` : `${s.provider}|${s.id}`
 export const itemKey = (item: Pick<ReconciliationItem, 'statements' | 'sides'>) =>
   item.statements.length ? item.statements.map(statementKey).join('+') : item.sides.map((s) => `ledger|${sideKey(s)}`).join('+')
 
-/** Primo sottoinsieme (2..MAX_GROUP elementi) con somma esattamente uguale a `target`. */
-function subsetSum<T>(items: T[], amountOf: (x: T) => number, target: number): T[] | null {
+// ---- Abbinamento uno a uno ---------------------------------------------------------
+
+/** Costo di una coppia, confrontato in ordine lessicografico (più basso = più plausibile). */
+type Cost = number[]
+
+function compareCost(a: Cost, b: Cost): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d) return d
+  }
+  return 0
+}
+
+/**
+ * Assegnazione di costo minimo (algoritmo ungherese, O(n²·m)) di una matrice n × m con n ≤ m:
+ * per ogni riga, la colonna assegnata.
+ */
+function hungarian(cost: number[][]): number[] {
+  const n = cost.length
+  const m = cost[0].length
+  const u = new Array<number>(n + 1).fill(0)
+  const v = new Array<number>(m + 1).fill(0)
+  const p = new Array<number>(m + 1).fill(0)
+  const way = new Array<number>(m + 1).fill(0)
+  for (let i = 1; i <= n; i++) {
+    p[0] = i
+    let j0 = 0
+    const minv = new Array<number>(m + 1).fill(Infinity)
+    const used = new Array<boolean>(m + 1).fill(false)
+    do {
+      used[j0] = true
+      const i0 = p[j0]
+      let delta = Infinity
+      let j1 = 0
+      for (let j = 1; j <= m; j++) {
+        if (used[j]) continue
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+        if (cur < minv[j]) {
+          minv[j] = cur
+          way[j] = j0
+        }
+        if (minv[j] < delta) {
+          delta = minv[j]
+          j1 = j
+        }
+      }
+      for (let j = 0; j <= m; j++) {
+        if (used[j]) {
+          u[p[j]] += delta
+          v[j] -= delta
+        } else minv[j] -= delta
+      }
+      j0 = j1
+    } while (p[j0] !== 0)
+    do {
+      const j1 = way[j0]
+      p[j0] = p[j1]
+      j0 = j1
+    } while (j0)
+  }
+  const assignment = new Array<number>(n).fill(-1)
+  for (let j = 1; j <= m; j++) if (p[j]) assignment[p[j] - 1] = j - 1
+  return assignment
+}
+
+/**
+ * Abbinamento uno a uno ottimo tra `left` e `right`: il massimo numero di coppie e, a parità di
+ * numero, le coppie più plausibili (somma minima dei ranghi dei costi). `cost` restituisce null per
+ * le coppie non ammesse. A differenza di una scelta riga per riga, una riga non «ruba» il candidato
+ * che serviva a un'altra. Il grafo è diviso in componenti connesse, ciascuna risolta a parte.
+ */
+function optimalPairs<A, B>(left: A[], right: B[], cost: (a: A, b: B) => Cost | null): { a: A; b: B }[] {
+  interface Edge { i: number; j: number; cost: Cost }
+  const edges: Edge[] = []
+  left.forEach((a, i) =>
+    right.forEach((b, j) => {
+      const c = cost(a, b)
+      if (c) edges.push({ i, j, cost: c })
+    }),
+  )
+  if (!edges.length) return []
+
+  // Componenti connesse (union-find): i nodi di destra seguono quelli di sinistra.
+  const parent = Array.from({ length: left.length + right.length }, (_, k) => k)
+  const find = (k: number) => {
+    let root = k
+    while (parent[root] !== root) root = parent[root]
+    while (parent[k] !== root) [parent[k], k] = [root, parent[k]]
+    return root
+  }
+  for (const e of edges) parent[find(e.i)] = find(left.length + e.j)
+  const components = new Map<number, Edge[]>()
+  for (const e of edges) {
+    const root = find(e.i)
+    components.set(root, [...(components.get(root) ?? []), e])
+  }
+
+  const pairs: { a: A; b: B }[] = []
+  for (const list of components.values()) {
+    // Ranghi dei costi (0 = coppia più plausibile): interi piccoli, quindi aritmetica esatta.
+    const sorted = [...list].sort((x, y) => compareCost(x.cost, y.cost))
+    const rank = new Map<Edge, number>()
+    let r = 0
+    sorted.forEach((e, k) => {
+      if (k && compareCost(sorted[k - 1].cost, e.cost)) r++
+      rank.set(e, r)
+    })
+    const lefts = [...new Set(list.map((e) => e.i))]
+    const rights = [...new Set(list.map((e) => e.j))]
+    // Una coppia non ammessa costa più di qualunque insieme di coppie ammesse: così si massimizza
+    // prima il numero di coppie e solo dopo la plausibilità.
+    const forbidden = (r + 1) * Math.min(lefts.length, rights.length) + 1
+    const transpose = lefts.length > rights.length
+    const rowsIdx = new Map((transpose ? rights : lefts).map((x, k) => [x, k]))
+    const colsIdx = new Map((transpose ? lefts : rights).map((x, k) => [x, k]))
+    const matrix = [...rowsIdx.keys()].map(() => new Array<number>(colsIdx.size).fill(forbidden))
+    for (const e of list) {
+      const [row, col] = transpose ? [rowsIdx.get(e.j)!, colsIdx.get(e.i)!] : [rowsIdx.get(e.i)!, colsIdx.get(e.j)!]
+      matrix[row][col] = rank.get(e)!
+    }
+    const rowKeys = [...rowsIdx.keys()]
+    const colKeys = [...colsIdx.keys()]
+    hungarian(matrix).forEach((col, row) => {
+      if (col < 0 || matrix[row][col] === forbidden) return
+      const [i, j] = transpose ? [colKeys[col], rowKeys[row]] : [rowKeys[row], colKeys[col]]
+      pairs.push({ a: left[i], b: right[j] })
+    })
+  }
+  return pairs
+}
+
+// ---- Gruppi (una voce = somma di più voci) --------------------------------------------
+
+/** Elementi di un gruppo coerenti tra loro: tutti nello stesso giorno, oppure tutti della stessa controparte. */
+function coherentGroup(items: { date: string; description: string }[]): boolean {
+  return items.every((x) => x.date === items[0].date) || items.every((x) => descriptionsMatch(x.description, items[0].description))
+}
+
+/**
+ * Sottoinsieme (2..MAX_GROUP elementi, tra i primi MAX_GROUP_CANDIDATES) con somma esattamente
+ * uguale a `target` e formato da elementi coerenti. Con 14 candidati i sottoinsiemi possibili sono
+ * oltre 3.400, quindi una somma esatta può essere una coincidenza: se esistono due sottoinsiemi non
+ * equivalenti (stessi importi, date e descrizioni) l'abbinamento è ambiguo e non viene fatto.
+ */
+function uniqueSubsetSum<T>(items: T[], amountOf: (x: T) => number, signature: (x: T) => string, coherent: (xs: T[]) => boolean, target: number): T[] | null {
   const pool = items.slice(0, MAX_GROUP_CANDIDATES)
   const pick: T[] = []
+  const state: { found: T[] | null; signature: string; ambiguous: boolean } = { found: null, signature: '', ambiguous: false }
+  /** true = ricerca conclusa (ambiguità trovata). */
   const search = (start: number, left: number): boolean => {
-    if (left === 0 && pick.length >= 2) return true
+    if (left === 0 && pick.length >= 2) {
+      if (!coherent(pick)) return false
+      const sig = pick.map(signature).sort().join('+')
+      if (!state.found) {
+        state.found = [...pick]
+        state.signature = sig
+        return false
+      }
+      if (sig === state.signature) return false
+      state.ambiguous = true
+      return true
+    }
     if (left <= 0 || pick.length >= MAX_GROUP) return false
     for (let i = start; i < pool.length; i++) {
       pick.push(pool[i])
-      if (search(i + 1, left - amountOf(pool[i]))) return true
+      const done = search(i + 1, left - amountOf(pool[i]))
       pick.pop()
+      if (done) return true
     }
     return false
   }
-  return search(0, target) ? [...pick] : null
+  search(0, target)
+  return state.ambiguous ? null : state.found
+}
+
+// ---- Confronto -------------------------------------------------------------------------
+
+interface Period {
+  from: string
+  to: string
+}
+
+/** Unisce i periodi dei file che si sovrappongono o sono separati da al più PERIOD_GAP_DAYS giorni. */
+function mergePeriods(periods: Period[]): Period[] {
+  const merged: Period[] = []
+  for (const p of [...periods].sort((a, b) => a.from.localeCompare(b.from))) {
+    const last = merged[merged.length - 1]
+    if (last && daysBetween(p.from, last.to) <= PERIOD_GAP_DAYS) {
+      if (p.to > last.to) last.to = p.to
+    } else merged.push({ ...p })
+  }
+  return merged
 }
 
 /**
  * Confronta le righe degli estratti (con `account` già associato al conto dell'app)
- * con i movimenti del foglio. Per ogni conto vengono considerati solo i movimenti nel
- * periodo coperto dall'estratto. Con `since` le righe dell'estratto precedenti a quella data
- * (di solito il primo movimento del foglio) vengono ignorate.
+ * con i movimenti del foglio. Per ogni conto vengono considerati solo i movimenti nei periodi
+ * coperti dagli estratti: ogni file copre dalla sua prima alla sua ultima riga, e i file
+ * separati da un intervallo lungo non coprono i giorni in mezzo. Con `since` le righe
+ * dell'estratto precedenti a quella data (di solito il primo movimento del foglio) vengono ignorate.
  *
  * Ordine dei controlli (dal più al meno sicuro):
- *  1. stessa data, stesso importo e verso → corrisponde
- *  2. stesso importo, data sfasata di al più NEAR_DAYS giorni → data diversa
- *  3. una riga dell'estratto = somma di più movimenti del foglio (o viceversa) → corrisponde (gruppo)
- *  4. data vicina e importo quasi uguale (o stessa descrizione) → importo diverso
- *  5. il resto: manca nel foglio / manca nell'estratto
+ *  1. stesso importo e verso, data uguale (corrisponde) o sfasata di al più NEAR_DAYS giorni
+ *     (data diversa), con un abbinamento globale che massimizza le coppie;
+ *  2. una riga dell'estratto = somma di più movimenti coerenti del foglio (o viceversa), solo se
+ *     la scomposizione è unica → corrisponde (gruppo);
+ *  3. data vicina e importo quasi uguale (o stessa descrizione) → importo diverso;
+ *  4. il resto: manca nel foglio / manca nell'estratto.
  */
 export function reconcileStatements(operations: Operation[], statements: StatementRow[], options: { since?: string } = {}): ReconciliationItem[] {
   const results: ReconciliationItem[] = []
-  const byAccount = new Map<string, StatementRow[]>()
-  const seen = new Set<string>()
+  const byAccount = new Map<string, { rows: StatementRow[]; periods: Map<string, Period> }>()
+  const seen = new Map<string, number>()
   for (const s of statements) {
     // Come nel notebook: le operazioni precedenti al primo movimento del foglio non si confrontano.
     if (options.since && s.date < options.since) continue
+    const account = norm(s.account)
+    const entry = byAccount.get(account) ?? { rows: [], periods: new Map<string, Period>() }
+    byAccount.set(account, entry)
+    // Periodo coperto da ciascun file, contando anche le sue righe duplicate. Le righe degli interessi
+    // non lo definiscono: un file può riportare di un conto solo gli interessi (es. il Deposito
+    // nell'estratto principale Revolut, che ne omette i giroconti), e in quel caso non elenca i movimenti.
+    if (!s.interest) {
+      const file = s.file ?? s.provider
+      const period = entry.periods.get(file)
+      entry.periods.set(file, period ? { from: s.date < period.from ? s.date : period.from, to: s.date > period.to ? s.date : period.to } : { from: s.date, to: s.date })
+    }
+
     const key = statementKey(s)
-    if (seen.has(key)) {
-      results.push({ key: `${key}|duplicate`, status: 'duplicate', statements: [s], sides: [] })
+    const times = seen.get(key) ?? 0
+    seen.set(key, times + 1)
+    if (times) {
+      results.push({ key: `${key}|duplicate${times > 1 ? `|${times}` : ''}`, status: 'duplicate', statements: [s], sides: [] })
       continue
     }
-    seen.add(key)
-    const account = norm(s.account)
-    byAccount.set(account, [...(byAccount.get(account) ?? []), s])
+    entry.rows.push(s)
   }
 
   const allSides = ledgerSides(operations)
-  for (const [account, rows] of byAccount) {
-    const from = rows.reduce((m, s) => (s.date < m ? s.date : m), rows[0].date)
-    const to = rows.reduce((m, s) => (s.date > m ? s.date : m), rows[0].date)
-    // Periodo dell'estratto, allargato per le date sfasate.
-    const sides = allSides.filter((s) => norm(s.account) === account && daysBetween(from, s.op.date) <= NEAR_DAYS && daysBetween(s.op.date, to) <= NEAR_DAYS)
-    results.push(...reconcileAccount(rows, sides, from, to))
+  for (const [account, { rows, periods }] of byAccount) {
+    const coverage = mergePeriods([...periods.values()])
+    // Candidati: movimenti nei periodi coperti o vicini a una riga (anche di interessi), con NEAR_DAYS giorni di margine.
+    const near = (date: string) =>
+      coverage.some((p) => daysBetween(p.from, date) <= NEAR_DAYS && daysBetween(date, p.to) <= NEAR_DAYS) ||
+      rows.some((r) => Math.abs(daysBetween(r.date, date)) <= NEAR_DAYS)
+    const inside = (date: string) => coverage.some((p) => date >= p.from && date <= p.to)
+    const sides = allSides.filter((s) => norm(s.account) === account && near(s.op.date))
+    results.push(...reconcileAccount(rows, sides, inside))
   }
 
   const order: Record<ReconciliationStatus, number> = { amount_mismatch: 0, missing_in_general: 1, missing_in_statement: 2, date_mismatch: 3, duplicate: 4, matched_group: 5, matched: 6 }
@@ -570,7 +846,7 @@ export function reconcileStatements(operations: Operation[], statements: Stateme
   return results.sort((a, b) => order[a.status] - order[b.status] || dateOf(a).localeCompare(dateOf(b)))
 }
 
-function reconcileAccount(rows: StatementRow[], sides: LedgerSide[], from: string, to: string): ReconciliationItem[] {
+function reconcileAccount(rows: StatementRow[], sides: LedgerSide[], inPeriod: (date: string) => boolean): ReconciliationItem[] {
   const out: ReconciliationItem[] = []
   const usedS = new Set<StatementRow>()
   const usedL = new Set<string>()
@@ -584,58 +860,74 @@ function reconcileAccount(rows: StatementRow[], sides: LedgerSide[], from: strin
     item.key = itemKey(item)
     out.push(item)
   }
-  /** Tra più candidati preferisce la data più vicina, poi la descrizione simile. */
-  const best = (s: StatementRow, list: LedgerSide[]) =>
-    [...list].sort(
-      (a, b) =>
-        Math.abs(daysBetween(s.date, a.op.date)) - Math.abs(daysBetween(s.date, b.op.date)) ||
-        Number(descriptionsMatch(s.description, b.op.description)) - Number(descriptionsMatch(s.description, a.op.description)),
-    )[0]
+  /**
+   * Coppia uno a uno. Si segnala quando l'estratto riconosce con certezza un trasferimento tra conti
+   * (ricarica, salvadanaio, cambio valuta) ma il foglio lo registra come entrata o uscita: i totali
+   * di entrate e uscite ne risultano falsati. Il caso inverso non si segnala, perché l'estratto non
+   * può sapere se un bonifico va a un altro conto della stessa persona.
+   */
+  const pair = (status: ReconciliationStatus, s: StatementRow, l: LedgerSide, extra: Partial<ReconciliationItem> = {}) =>
+    push(status, [s], [l], { ...extra, ...(s.kind === 'transfer' && l.op.kind !== 'transfer' ? { kindMismatch: true } : {}) })
+  const sameCounterpart = (s: StatementRow, l: LedgerSide) => descriptionsMatch(s.description, l.op.description)
 
-  // 1. Corrispondenze esatte
-  for (const s of rows) {
-    const hit = best(s, freeSides().filter((l) => compatible(s, l) && l.op.date === s.date && l.amount === s.amount))
-    if (hit) push('matched', [s], [hit])
+  // 1. Stesso importo e verso: prima il massimo numero di coppie, poi la data più vicina, poi la descrizione simile.
+  const sameAmount = optimalPairs(rows, sides, (s, l) => {
+    if (!compatible(s, l) || l.amount !== s.amount) return null
+    const days = Math.abs(daysBetween(s.date, l.op.date))
+    return days <= NEAR_DAYS ? [days, sameCounterpart(s, l) ? 0 : 1] : null
+  })
+  for (const { a: s, b: l } of sameAmount) {
+    const shift = daysBetween(s.date, l.op.date)
+    if (shift === 0) pair('matched', s, l)
+    else pair('date_mismatch', s, l, { dateDifference: shift })
   }
-  // 2. Stesso importo, data sfasata
-  for (const s of freeRows()) {
-    const hit = best(s, freeSides().filter((l) => compatible(s, l) && l.amount === s.amount && Math.abs(daysBetween(s.date, l.op.date)) <= NEAR_DAYS))
-    if (hit) push('date_mismatch', [s], [hit], { dateDifference: daysBetween(s.date, hit.op.date) })
-  }
+
   // Nei gruppi la data può essere sfasata (come nel notebook, ±NEAR_DAYS): si riporta lo scarto maggiore.
   const groupShift = (shifts: number[]) => {
     const max = shifts.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m), 0)
     return max ? { dateDifference: max } : {}
   }
-  // 3a. Una riga dell'estratto divisa in più voci nel foglio (es. spesa divisa tra categorie)
+  const sideSignature = (l: LedgerSide) => `${l.amount}|${l.op.date}|${normalizeKey(l.op.description)}`
+  const rowSignature = (s: StatementRow) => `${s.amount}|${s.date}|${normalizeKey(s.description)}`
+  // 2a. Una riga dell'estratto divisa in più voci nel foglio (es. spesa divisa tra categorie)
   for (const s of freeRows()) {
     const near = freeSides()
       .filter((l) => compatible(s, l) && l.amount < s.amount && Math.abs(daysBetween(s.date, l.op.date)) <= NEAR_DAYS)
       .sort((a, b) => Math.abs(daysBetween(s.date, a.op.date)) - Math.abs(daysBetween(s.date, b.op.date)))
-    const group = subsetSum(near, (l) => l.amount, s.amount)
+    const coherent = (ls: LedgerSide[]) => coherentGroup(ls.map((l) => ({ date: l.op.date, description: l.op.description })))
+    const group = uniqueSubsetSum(near, (l) => l.amount, sideSignature, coherent, s.amount)
     if (group) push('matched_group', [s], group, groupShift(group.map((l) => daysBetween(s.date, l.op.date))))
   }
-  // 3b. Più righe dell'estratto registrate come una sola voce (es. più caffè in un'unica spesa)
+  // 2b. Più righe dell'estratto registrate come una sola voce (es. più caffè in un'unica spesa)
   for (const l of freeSides()) {
     const near = freeRows()
       .filter((s) => compatible(s, l) && s.amount < l.amount && Math.abs(daysBetween(s.date, l.op.date)) <= NEAR_DAYS)
       .sort((a, b) => Math.abs(daysBetween(a.date, l.op.date)) - Math.abs(daysBetween(b.date, l.op.date)))
-    const group = subsetSum(near, (s) => s.amount, l.amount)
+    const group = uniqueSubsetSum(near, (s) => s.amount, rowSignature, coherentGroup, l.amount)
     if (group) push('matched_group', group, [l], groupShift(group.map((s) => daysBetween(s.date, l.op.date))))
   }
-  // 4. Importo diverso: data vicina e differenza piccola, oppure stessa descrizione
-  for (const s of freeRows()) {
-    const candidates = freeSides().filter((l) => {
-      if (!compatible(s, l) || Math.abs(daysBetween(s.date, l.op.date)) > 1) return false
-      const diff = Math.abs(l.amount - s.amount)
-      return diff <= SMALL_DIFF || (descriptionsMatch(s.description, l.op.description) && diff <= Math.max(s.amount, l.amount) / 2)
-    })
-    const hit = candidates.sort((a, b) => Math.abs(a.amount - s.amount) - Math.abs(b.amount - s.amount))[0]
-    if (hit) push('amount_mismatch', [s], [hit], { amountDifference: s.amount - hit.amount, dateDifference: daysBetween(s.date, hit.op.date) })
+
+  // 3. Importo diverso: data vicina e differenza piccola, oppure stessa controparte.
+  //    Tra più candidati: prima la stessa controparte, poi la differenza minore, poi la data più vicina.
+  const amountMismatches = optimalPairs(freeRows(), freeSides(), (s, l) => {
+    if (!compatible(s, l)) return null
+    const days = Math.abs(daysBetween(s.date, l.op.date))
+    if (days > AMOUNT_MISMATCH_DAYS) return null
+    const diff = Math.abs(l.amount - s.amount)
+    const larger = Math.max(s.amount, l.amount)
+    const same = sameCounterpart(s, l)
+    const close = diff <= Math.min(SMALL_DIFF, larger * SMALL_DIFF_RATIO)
+    if (!close && !(same && diff <= larger / 2)) return null
+    return [same ? 0 : 1, diff, days]
+  })
+  for (const { a: s, b: l } of amountMismatches) {
+    pair('amount_mismatch', s, l, { amountDifference: s.amount - l.amount, dateDifference: daysBetween(s.date, l.op.date) })
   }
-  // 5. Rimasti
+
+  // 4. Rimasti. I movimenti del foglio nei giorni di margine fuori dai periodi coperti non vengono
+  //    segnalati: appartengono, con ogni probabilità, al periodo dell'estratto precedente o successivo.
   for (const s of freeRows()) push('missing_in_general', [s], [])
-  for (const l of freeSides()) if (l.op.date >= from && l.op.date <= to) push('missing_in_statement', [], [l])
+  for (const l of freeSides()) if (inPeriod(l.op.date)) push('missing_in_statement', [], [l])
   return out
 }
 
@@ -653,12 +945,14 @@ export interface EntrySuggestion {
   description: string
   date: string
   amount: number
+  /** Valuta di `amount` riferita a `account`; assente quando l'importo è quello accreditato su `toAccount`. */
+  currency?: string
 }
 
 /**
  * Voce da aggiungere al foglio per una riga dell'estratto mancante. Categoria, tipologia e
  * (per i trasferimenti) l'altro conto vengono copiati dal movimento passato più recente con
- * descrizione simile, se esiste.
+ * descrizione simile e compatibile con il verso della riga, se esiste.
  *
  * Eccezione: una ricarica di Satispay è sempre un trasferimento dal conto bancario
  * (`bankAccount`, di default «Conto») a Satispay, senza descrizione.
@@ -667,9 +961,12 @@ export function suggestEntry(s: StatementRow, operations: Operation[], options: 
   if (s.provider === 'satispay' && isSatispayTopUp(s.description, signedAmount(s))) {
     return { kind: 'transfer', account: options.bankAccount || 'Conto', toAccount: s.account, category: '', subcategory: '', description: '', date: s.date, amount: s.amount }
   }
+  // Un trasferimento passato vale solo per una riga che è un trasferimento; un'entrata solo per una
+  // riga in entrata e un'uscita solo per una in uscita (anche se l'estratto la considera un trasferimento).
+  const flow = s.direction === 'in' ? 'income' : 'expense'
   const similar = [...operations]
     .reverse()
-    .find((op) => descriptionsMatch(s.description, op.description) && (op.kind === 'transfer' ? s.kind === 'transfer' : op.kind === (s.direction === 'in' ? 'income' : 'expense') || s.kind === 'transfer'))
+    .find((op) => descriptionsMatch(s.description, op.description) && (op.kind === 'transfer' ? s.kind === 'transfer' : op.kind === flow))
   const kind: StatementKind = similar?.kind ?? s.kind
   const base: EntrySuggestion = {
     kind,
@@ -682,11 +979,21 @@ export function suggestEntry(s: StatementRow, operations: Operation[], options: 
     amount: s.amount,
   }
   if (kind === 'transfer') {
-    const other = similar?.kind === 'transfer' ? (s.direction === 'in' ? similar.account : similar.toAccount) : ''
-    return s.direction === 'in' ? { ...base, account: other, toAccount: s.account } : { ...base, toAccount: other }
+    // L'altro conto è il lato del trasferimento simile diverso da quello dell'estratto.
+    let other = ''
+    if (similar?.kind === 'transfer') {
+      const here = norm(s.account)
+      if (norm(similar.account) === here) other = similar.toAccount
+      else if (norm(similar.toAccount) === here) other = similar.account
+      else other = s.direction === 'in' ? similar.account : similar.toAccount
+      if (norm(other) === here) other = ''
+    }
+    // In entrata l'importo è quello accreditato su `s.account` (`toAccount`): la valuta del conto di origine non è nota.
+    return s.direction === 'in' ? { ...base, account: other, toAccount: s.account } : { ...base, toAccount: other, currency: s.currency }
   }
   return {
     ...base,
+    currency: s.currency,
     category: similar && similar.kind !== 'transfer' ? similar.category : '',
     subcategory: similar && similar.kind !== 'transfer' ? similar.subcategory : '',
     expenseType: kind === 'expense' ? (similar?.kind === 'expense' ? similar.expenseType : s.expenseType ?? 'additional') : undefined,

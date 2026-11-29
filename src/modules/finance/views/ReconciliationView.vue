@@ -282,6 +282,9 @@ function edit(op: Operation) {
                   <UiBadge :tone="STATUS[item.status].tone">{{ STATUS[item.status].label }}</UiBadge>
                   <p v-if="item.amountDifference" class="small neg">Δ {{ formatMoney(item.amountDifference, item.statements[0]?.currency ?? 'EUR', { sign: true }) }}</p>
                   <p v-if="item.dateDifference" class="small muted">{{ item.dateDifference > 0 ? '+' : '' }}{{ item.dateDifference }} gg</p>
+                  <p v-if="item.kindMismatch" class="small neg" title="L'estratto indica un trasferimento tra conti: nel foglio è registrato come entrata o uscita, e falsa i totali.">
+                    Trasferimento registrato come {{ item.sides[0]?.op.kind === 'income' ? 'entrata' : 'uscita' }}
+                  </p>
                 </td>
                 <td>
                   <div v-for="s in item.statements" :key="s.id" class="line">

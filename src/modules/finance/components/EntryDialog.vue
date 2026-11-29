@@ -204,8 +204,18 @@ function insertOperator(sym: string) {
   })
 }
 
+/**
+ * Valuta della voce: quella del conto, salvo una proposta (es. da un estratto) con importo in
+ * un'altra valuta per lo stesso conto, che altrimenti verrebbe salvato come se fosse nella valuta del conto.
+ */
+const draftCurrency = computed(() => {
+  const p = props.prefill
+  if (!editing.value && p?.currency && p.account === form.account) return p.currency
+  return store.dataset.accounts.find((a) => a.name === form.account)?.currency ?? 'EUR'
+})
+
 function draft(): EntryDraft {
-  const currency = store.dataset.accounts.find((a) => a.name === form.account)?.currency ?? 'EUR'
+  const currency = draftCurrency.value
   // I trasferimenti non hanno categoria: sono solo spostamenti tra conti.
   const transfer = form.kind === 'transfer'
   const common = {
@@ -365,7 +375,7 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
       </button>
       <label class="ef__amount">
         <span class="sr-only">Importo</span>
-        <span class="ef__cur" aria-hidden="true">€</span>
+        <span class="ef__cur" aria-hidden="true">{{ draftCurrency === 'EUR' ? '€' : draftCurrency }}</span>
         <input
           ref="amountInput"
           v-model="form.amount"

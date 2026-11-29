@@ -62,6 +62,8 @@ export interface EntryPrefill {
   subcategory?: string
   description?: string
   amount?: number
+  /** Valuta di `amount` per il conto `account` (es. riga in USD di un estratto); di default quella del conto. */
+  currency?: string
 }
 
 export class LedgerError extends Error {}
