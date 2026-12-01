@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import AccountDialog from '../../components/AccountDialog.vue'
@@ -11,11 +12,15 @@ import AccountCard from '../../components/AccountCard.vue'
 import { ACCOUNT_TYPE_LABEL } from '../../presentation'
 import { dashboardTabs } from '../../routes'
 import SubNav from '../../components/SubNav.vue'
+import RecentTransactions from '../../components/RecentTransactions.vue'
 
 const store = useFinanceStore()
 const ledger = useLedgerStore()
 const cur = computed(() => store.baseCurrency)
 const accountDialog = ref(false)
+const route = useRoute()
+/** La scheda «Movimenti» elenca già tutte le operazioni: lì il pannello delle ultime transazioni non serve. */
+const showRecent = computed(() => route.name !== 'finance-operations')
 
 /** Saldi attuali (indipendenti dai filtri) e a fine mese precedente. */
 const now = computed(() => computeAccountBalances(store.dataset))
@@ -120,6 +125,8 @@ const accountCount = computed(() => cards.value.length + others.value.length)
         </ul>
       </div>
     </section>
+
+    <RecentTransactions v-if="showRecent" />
 
     <SubNav :tabs="dashboardTabs" label="Sezioni della panoramica" />
     <AccountDialog :open="accountDialog" @close="accountDialog = false" />
