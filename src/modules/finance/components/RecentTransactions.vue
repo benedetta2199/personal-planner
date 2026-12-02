@@ -8,7 +8,7 @@ import { computed, ref, watch } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
-import { formatDate, formatMoney, formatMonth, todayIso } from '@/core/utils/format'
+import { formatDate, formatMoney, formatMonth, todayIso, formatInteger } from '@/core/utils/format'
 import { readJson, writeJson } from '@/core/utils/storage'
 import { activeFilterCount, defaultFilters, isSavebackOp, matchesFilters, resolvePeriod, toBase, type FinanceFilters, type Operation } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
@@ -178,7 +178,7 @@ function onSaved(op: Operation | null) {
 
     <p class="rt__summary small">
       <span v-if="periodLabel" class="rt__chip">{{ periodLabel }}</span>
-      <span class="muted">{{ matching.length }} {{ matching.length === 1 ? 'movimento' : 'movimenti' }}</span>
+      <span class="muted">{{ formatInteger(matching.length) }} {{ matching.length === 1 ? 'movimento' : 'movimenti' }}</span>
       <span v-if="totals.inc" class="num pos">+{{ formatMoney(totals.inc, cur) }}</span>
       <span v-if="totals.out" class="num neg">−{{ formatMoney(totals.out, cur) }}</span>
     </p>
@@ -199,9 +199,9 @@ function onSaved(op: Operation | null) {
     </div>
 
     <footer v-if="matching.length" class="rt__foot">
-      <span class="muted small">Mostrate {{ shown.length }} di {{ matching.length }}</span>
+      <span class="muted small">Mostrate {{ formatInteger(shown.length) }} di {{ formatInteger(matching.length) }}</span>
       <UiButton v-if="remaining > 0" size="sm" icon="chevron" @click="showMore">
-        Vedi altre {{ nextBatch }}
+        Vedi altre {{ formatInteger(nextBatch) }}
       </UiButton>
     </footer>
 

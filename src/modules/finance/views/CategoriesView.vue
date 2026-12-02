@@ -6,7 +6,7 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
-import { formatMoney, formatPercent } from '@/core/utils/format'
+import { formatMoney, formatPercent, formatInteger } from '@/core/utils/format'
 import { useFinanceStore } from '../store/financeStore'
 import FinanceFilterBar from '../components/FinanceFilterBar.vue'
 import CategoryBreakdown from '../components/CategoryBreakdown.vue'
@@ -89,7 +89,7 @@ function filterBy(category: string, sub?: string) {
                 </td>
                 <td class="r num">{{ formatMoney(c.total, cur) }}</td>
                 <td class="r num hide-sm">{{ formatPercent(c.total / (total || 1)) }}</td>
-                <td class="r num hide-sm">{{ c.count }}</td>
+                <td class="r num hide-sm">{{ formatInteger(c.count) }}</td>
                 <td class="r"><UiButton size="sm" variant="ghost" icon="list" :aria-label="`Movimenti di ${c.name}`" @click="filterBy(c.name)" /></td>
               </tr>
               <template v-if="open.has(c.name)">
@@ -97,7 +97,7 @@ function filterBy(category: string, sub?: string) {
                   <td>{{ sub.name }}</td>
                   <td class="r num">{{ formatMoney(sub.total, cur) }}</td>
                   <td class="r num hide-sm">{{ formatPercent(sub.total / (c.total || 1)) }}</td>
-                  <td class="r num hide-sm">{{ sub.count }}</td>
+                  <td class="r num hide-sm">{{ formatInteger(sub.count) }}</td>
                   <td class="r"><UiButton size="sm" variant="ghost" icon="list" :aria-label="`Movimenti di ${c.name} › ${sub.name}`" @click="filterBy(c.name, sub.name)" /></td>
                 </tr>
               </template>

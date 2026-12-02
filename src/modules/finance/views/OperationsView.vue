@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
-import { formatMoney } from '@/core/utils/format'
+import { formatMoney, formatInteger } from '@/core/utils/format'
 import { useFinanceStore } from '../store/financeStore'
 import FinanceFilterBar from '../components/FinanceFilterBar.vue'
 import OperationsTable from '../components/OperationsTable.vue'
@@ -51,7 +51,7 @@ function exportCsv() {
 <template>
   <div class="stack">
     <FinanceFilterBar show-search />
-    <UiCard flush :title="`${store.filteredOperations.length} movimenti`" :subtitle="`Entrate ${formatMoney(s.income, cur)} · Uscite ${formatMoney(s.expenses, cur)} · Investito ${formatMoney(s.invested, cur)}`">
+    <UiCard flush :title="`${formatInteger(store.filteredOperations.length)} movimenti`" :subtitle="`Entrate ${formatMoney(s.income, cur)} · Uscite ${formatMoney(s.expenses, cur)} · Investito ${formatMoney(s.invested, cur)}`">
       <template #actions>
         <UiButton size="sm" icon="upload" :disabled="!store.filteredOperations.length" @click="exportCsv">Esporta CSV</UiButton>
       </template>

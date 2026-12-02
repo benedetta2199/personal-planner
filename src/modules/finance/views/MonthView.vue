@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
-import { formatMoney, formatPercent, todayIso } from '@/core/utils/format'
+import { formatMoney, formatPercent, todayIso, formatInteger } from '@/core/utils/format'
 import { computeFlowSummary, daysInMonth, opsInMonth, shiftMonth, type Operation } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import MonthSwitcher from '../components/MonthSwitcher.vue'
@@ -171,7 +171,7 @@ function onSaved(op: Operation | null) {
             </div>
             <div class="savings__tile">
               <span>Movimenti</span>
-              <strong class="num">{{ s.operationCount }}</strong>
+              <strong class="num">{{ formatInteger(s.operationCount) }}</strong>
             </div>
           </div>
         </section>

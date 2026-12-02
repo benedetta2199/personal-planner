@@ -9,7 +9,7 @@ import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
-import { formatDate, formatMoney, todayIso } from '@/core/utils/format'
+import { formatDate, formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import { PLAN_FREQUENCY_LABEL, addDays, chargeDates, monthlyEquivalent, upcomingCharges, type InvestmentPlan, type PlanFrequency, type Position } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { LedgerError, useLedgerStore } from '../store/ledgerStore'
@@ -34,7 +34,7 @@ const accountItems = computed<ComboOption[]>(() =>
 
 const cur = computed(() => finance.baseCurrency)
 const m = (c: number) => formatMoney(c, cur.value)
-const euros = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+const euros = formatAmount
 function parseCents(text: string): number {
   const t = text.trim().replace(/\s|€/g, '')
   if (!t) return NaN

@@ -5,7 +5,7 @@ import UiCard from '@/core/ui/UiCard.vue'
 import UiStat from '@/core/ui/UiStat.vue'
 import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
-import { formatDate, formatMoney } from '@/core/utils/format'
+import { formatDate, formatMoney, formatInteger } from '@/core/utils/format'
 import { useFinanceStore } from '../store/financeStore'
 import FinanceFilterBar from '../components/FinanceFilterBar.vue'
 import AccountTrendChart from '../components/AccountTrendChart.vue'
@@ -67,7 +67,7 @@ function showOperations(b: AccountBalance) {
             <div class="acc__meta">
               <UiBadge>{{ b.account.label ?? ACCOUNT_TYPE_LABEL[b.account.type] }}</UiBadge>
               <UiBadge v-if="!b.account.declared" tone="warning">dedotto</UiBadge>
-              <span class="muted small">{{ b.operationCount }} mov.<template v-if="b.lastDate"> · ultimo {{ formatDate(b.lastDate) }}</template></span>
+              <span class="muted small">{{ formatInteger(b.operationCount) }} mov.<template v-if="b.lastDate"> · ultimo {{ formatDate(b.lastDate) }}</template></span>
             </div>
             <UiButton size="sm" variant="ghost" icon="list" class="acc__btn" @click="showOperations(b)">Movimenti</UiButton>
           </article>

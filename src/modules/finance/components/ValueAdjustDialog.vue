@@ -8,7 +8,7 @@ import { computed, ref, watch } from 'vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
-import { formatDate, formatMoney, todayIso } from '@/core/utils/format'
+import { formatDate, formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import { plainName } from '../presentation'
 import { useFinanceStore } from '../store/financeStore'
 import { useLedgerStore } from '../store/ledgerStore'
@@ -36,7 +36,7 @@ watch(
   (open) => {
     if (!open || !props.position) return
     error.value = null
-    input.value = (props.position.value / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
+    input.value = formatAmount(props.position.value)
   },
   { immediate: true },
 )

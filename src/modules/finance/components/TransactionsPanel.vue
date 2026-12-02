@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { formatMoney, todayIso } from '@/core/utils/format'
+import { formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import {
   activeFilterCount, daysInMonth, defaultFilters, isSavebackOp, matchesFilters, toBase,
   type FinanceDataset, type FinanceFilters, type Operation,
@@ -91,7 +91,7 @@ const monthNet = computed(() => visible.value.reduce((s, o) => s + signed(o), 0)
 const selectedOps = computed(() => (selectedDay.value ? visible.value.filter((o) => o.date === selectedDay.value).reverse() : []))
 const selectedNet = computed(() => selectedOps.value.reduce((s, o) => s + signed(o), 0))
 /** Importo nelle celle: sempre con due decimali e la virgola (es. 1.250,00 · 12,50). */
-const compact = (cents: number) => new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true }).format(cents / 100)
+const compact = formatAmount
 </script>
 
 <template>

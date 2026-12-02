@@ -10,7 +10,7 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
-import { formatDate, formatDateTime, formatMoney, formatPercent, todayIso } from '@/core/utils/format'
+import { formatDate, formatDateTime, formatMoney, formatPercent, todayIso, numberFormat, formatDecimal } from '@/core/utils/format'
 import { INSTRUMENT_LABEL, computeLots, norm, splitSubKey, type InvestmentConfig, type Lot, type Operation, type PortfolioPoint, type Position } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { useLedgerStore } from '../store/ledgerStore'
@@ -33,7 +33,7 @@ const cur = computed(() => finance.baseCurrency)
 const m = (v: number) => formatMoney(v, cur.value)
 /** Importo con segno e freccia: il colore non è mai l'unica codifica. */
 const signed = (v: number | null) => (v === null ? '—' : v > 0 ? `▲ +${m(v)}` : v < 0 ? `▼ −${m(-v)}` : m(0))
-const pctFmt = new Intl.NumberFormat('it-IT', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const pctFmt = numberFormat({ style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 /** Percentuale con segno e sempre due decimali; le variazioni che si arrotondano a zero non hanno segno («0,00%», non «-0%»). */
 const pct = (v: number | null) => {
   if (v === null) return '—'
@@ -309,13 +309,13 @@ function adjust(p: Position) {
   adjusting.value = p
   adjustOpen.value = true
 }
-const unitsText = (u: number | null) => (u === null ? '—' : new Intl.NumberFormat('it-IT', { maximumFractionDigits: u < 1 ? 6 : 4 }).format(u))
+const unitsText = (u: number | null) => (u === null ? '—' : formatDecimal(u, u < 1 ? 6 : 4))
 const priceText = (p: Position) =>
   p.price === null
     ? '—'
     : p.priceIsPct
-      ? `${p.price.toLocaleString('it-IT', { maximumFractionDigits: 2 })} %`
-      : new Intl.NumberFormat('it-IT', { style: 'currency', currency: cur.value, maximumFractionDigits: p.price < 1 ? 6 : 2 }).format(p.price)
+      ? `${formatDecimal(p.price, 2)} %`
+      : numberFormat({ style: 'currency', currency: cur.value, maximumFractionDigits: p.price < 1 ? 6 : 2 }).format(p.price)
 </script>
 
 <template>

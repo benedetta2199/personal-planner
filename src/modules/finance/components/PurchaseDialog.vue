@@ -20,7 +20,7 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
-import { formatMoney, todayIso } from '@/core/utils/format'
+import { formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import { INSTRUMENT_LABEL, TRANSACTION_FEE_CENTS, splitPurchase, splitSale, splitSubKey, subKey, uid, type Position } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { LedgerError, useLedgerStore } from '../store/ledgerStore'
@@ -73,7 +73,7 @@ function accountFor(key: string): string {
   return last?.account ?? ledger.defaultAccountName() ?? accountItems.value[0]?.value ?? ''
 }
 
-const euros = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+const euros = formatAmount
 function parseCents(text: string): number {
   const t = text.trim().replace(/\s|€/g, '')
   if (!t) return NaN

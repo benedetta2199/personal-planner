@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatAmount } from '@/core/utils/format'
 import { computed, reactive, ref, watch } from 'vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
@@ -37,7 +38,7 @@ watch(
     form.aliases = a?.aliases.join(', ') ?? ''
     form.type = a?.type ?? 'liquidity'
     form.currency = a?.currency ?? 'EUR'
-    form.opening = a?.openingBalance === null || a?.openingBalance === undefined ? '' : (a.openingBalance / 100).toFixed(2).replace('.', ',')
+    form.opening = a?.openingBalance === null || a?.openingBalance === undefined ? '' : formatAmount(a.openingBalance)
     form.openingDate = a?.openingDate ?? ''
     form.cardTheme = a?.cardTheme ?? CARD_THEMES[ledger.state.config.accounts.length % CARD_THEMES.length]
     form.showCard = a?.showCard ?? true

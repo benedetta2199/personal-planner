@@ -101,10 +101,12 @@ export function holidaysInMonth(year: number, month: number): Holiday[] {
 
 // ---- Utilità ------------------------------------------------------------------------
 
-const eur = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value)
+/** Punto delle migliaia sempre presente (1.203,56): vedi `numberFormat` in core/utils/format. */
+const GROUPING = { useGrouping: 'always' as unknown as boolean }
+const eur = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', ...GROUPING }).format(value)
 /** Paga oraria/giornaliera: con i decimali del cedolino. */
-const rateEur = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 5 }).format(value)
-const hrs = (value: number) => `${new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 }).format(value)} h`
+const rateEur = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 5, ...GROUPING }).format(value)
+const hrs = (value: number) => `${new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2, ...GROUPING }).format(value)} h`
 const round2 = (value: number) => Math.round(value * 100) / 100
 const near = (a: number, b: number, tolerance = 0.011) => Math.abs(a - b) <= tolerance
 const holidayLabel = (h: Holiday) => `${WEEKDAYS[h.weekday]} ${h.day} ${MONTHS[h.month - 1]} (${h.name})`

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiStat from '@/core/ui/UiStat.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
-import { formatDate, formatMoney, formatPercent } from '@/core/utils/format'
+import { formatDate, formatMoney, formatPercent, formatInteger } from '@/core/utils/format'
 import { useFinanceStore } from '../store/financeStore'
 import FinanceFilterBar from '../components/FinanceFilterBar.vue'
 import CashflowChart from '../components/CashflowChart.vue'
@@ -56,7 +56,7 @@ const balanceNote = computed(() => (store.balanceAsOf ? `al ${formatDate(store.b
         <p class="muted small">Entrate, spese e capitale investito nel periodo selezionato.</p>
       </header>
       <div class="grid grid-kpi">
-        <UiStat :label="FLOW_META.income.label" :value="m(s.income)" :swatch="FLOW_META.income.swatch" :hint="`${s.operationCount} movimenti nel periodo`" />
+        <UiStat :label="FLOW_META.income.label" :value="m(s.income)" :swatch="FLOW_META.income.swatch" :hint="`${formatInteger(s.operationCount)} movimenti nel periodo`" />
         <UiStat label="Uscite (consumo)" :value="m(s.expenses)" :hint="`Necessarie ${m(s.necessary)} · Aggiuntive ${m(s.additional)}`" />
         <UiStat label="Capitale investito" :value="m(s.invested)" :swatch="FLOW_META.investment.swatch" :hint="`Uscite ${m(s.investedViaExpenses)} · Trasferimenti ${m(s.investedViaTransfers)}`" />
         <UiStat label="Flusso di cassa netto" :value="m(s.netCashflow, true)" :tone="s.netCashflow >= 0 ? 'pos' : 'neg'" :hint="`Trasferimenti esclusi (${m(s.transferVolume)} movimentati)`" />

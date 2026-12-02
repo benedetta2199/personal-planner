@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiStat from '@/core/ui/UiStat.vue'
-import { formatMoney, formatPercent, todayIso } from '@/core/utils/format'
+import { formatMoney, formatPercent, todayIso, formatInteger } from '@/core/utils/format'
 import { computeAccountBalances, computeBalanceSeries, computeFlowSummary, monthOf, monthRange, opsInYear, yearsOf } from '../../domain'
 import { useFinanceStore } from '../../store/financeStore'
 import NetWorthChart from '../../components/NetWorthChart.vue'
@@ -42,9 +42,9 @@ const perYear = computed(() =>
   <div class="stack">
     <div class="grid grid-kpi">
       <UiStat emphasis label="Risparmio complessivo" :tone="s.savings >= 0 ? 'pos' : 'neg'" :value="m(s.savings, true)" :hint="`Tasso di risparmio ${formatPercent(s.savingsRate, 0)}`" />
-      <UiStat label="Entrate totali" :value="m(s.income)" swatch="--flow-income" :hint="`${months.length} mesi registrati`" />
+      <UiStat label="Entrate totali" :value="m(s.income)" swatch="--flow-income" :hint="`${formatInteger(months.length)} mesi registrati`" />
       <UiStat label="Uscite totali" :value="m(s.expenses)" swatch="--flow-necessary" :hint="`Necessarie ${m(s.necessary)} · Desideri ${m(s.additional)}`" />
-      <UiStat label="Capitale investito" :value="m(s.invested)" swatch="--flow-investment" :hint="`${s.operationCount} movimenti in totale`" />
+      <UiStat label="Capitale investito" :value="m(s.invested)" swatch="--flow-investment" :hint="`${formatInteger(s.operationCount)} movimenti in totale`" />
     </div>
 
     <div class="grid grid-2">

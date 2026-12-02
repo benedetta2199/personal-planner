@@ -1,6 +1,18 @@
 import type { Cents } from '@/modules/finance/domain'
 
 const LOCALE = 'it-IT'
+/**
+ * Punto delle migliaia sempre presente (1.203,56). In italiano `Intl` di default
+ * non raggruppa i numeri di 4 cifre («1203,56»): per questo si forza «always».
+ */
+// Il cast serve solo ai tipi: le lib TS del progetto non conoscono ancora i valori stringa
+// di `useGrouping` (ES2023); i motori più vecchi trattano comunque la stringa come `true`.
+const GROUPING = { useGrouping: 'always' as unknown as boolean }
+
+/** `Intl.NumberFormat` italiano con il punto delle migliaia sempre attivo. */
+export function numberFormat(options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  return new Intl.NumberFormat(LOCALE, { ...GROUPING, ...options })
+}
 const moneyFormatters = new Map<string, Intl.NumberFormat>()
 const compactFormatters = new Map<string, Intl.NumberFormat>()
 
@@ -8,9 +20,9 @@ function moneyFormatter(currency: string): Intl.NumberFormat {
   let f = moneyFormatters.get(currency)
   if (!f) {
     try {
-      f = new Intl.NumberFormat(LOCALE, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      f = numberFormat({ style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 })
     } catch {
-      f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      f = numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 })
     }
     moneyFormatters.set(currency, f)
   }
@@ -28,9 +40,9 @@ export function formatMoneyCompact(units: number, currency: string): string {
   let f = compactFormatters.get(currency)
   if (!f) {
     try {
-      f = new Intl.NumberFormat(LOCALE, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 })
+      f = numberFormat({ style: 'currency', currency, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 })
     } catch {
-      f = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
+      f = numberFormat({ notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 })
     }
     compactFormatters.set(currency, f)
   }
@@ -39,7 +51,27 @@ export function formatMoneyCompact(units: number, currency: string): string {
 
 export function formatPercent(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: digits }).format(value)
+  return numberFormat({ style: 'percent', maximumFractionDigits: digits }).format(value)
+}
+
+const integerFormatter = numberFormat({ maximumFractionDigits: 0 })
+const amountFormatter = numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Numero intero o conteggio: 1.203. Non usarlo per anni o numeri di riga. */
+export function formatInteger(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return integerFormatter.format(value)
+}
+
+/** Numero decimale senza valuta, con al massimo `maxDigits` decimali: 1.203,5 */
+export function formatDecimal(value: number | null | undefined, maxDigits = 2, minDigits = 0): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return numberFormat({ minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits }).format(value)
+}
+
+/** Importo in centesimi come testo senza valuta, con due decimali: 1.203,56 (anche per precompilare i campi). */
+export function formatAmount(cents: number): string {
+  return amountFormatter.format(cents / 100)
 }
 
 export function formatDate(iso: string): string {

@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { formatMoney, formatPercent } from '@/core/utils/format'
+import { formatMoney, formatPercent, formatInteger } from '@/core/utils/format'
 import { summarizeInvestmentMonth } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { useLedgerStore } from '../store/ledgerStore'
@@ -112,7 +112,7 @@ const net = computed(() => r.value.bought - r.value.sold)
               <span v-if="row.sold" class="mi__fill mi__fill--sold" :style="{ width: `${Math.max(3, (row.sold / maxMove) * 100)}%` }" />
             </div>
             <span class="mi__meta muted">
-              {{ row.count }} {{ row.count === 1 ? 'operazione' : 'operazioni' }}<template v-if="row.saveback"> · {{ m(row.saveback) }} da saveback</template>
+              {{ formatInteger(row.count) }} {{ row.count === 1 ? 'operazione' : 'operazioni' }}<template v-if="row.saveback"> · {{ m(row.saveback) }} da saveback</template>
             </span>
           </li>
         </ul>

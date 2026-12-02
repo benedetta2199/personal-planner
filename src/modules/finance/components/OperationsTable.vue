@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { formatDate, formatMoney } from '@/core/utils/format'
+import { formatDate, formatMoney, formatInteger } from '@/core/utils/format'
 import { flowTypeOf, type Operation } from '../domain'
 import { FLOW_META } from '../presentation'
 
@@ -100,7 +100,7 @@ function details(op: Operation): [string, string][] {
       </table>
     </div>
     <div v-if="pageCount > 1" class="ot__pager">
-      <span class="muted small">{{ page * pageSize + 1 }}–{{ Math.min((page + 1) * pageSize, sorted.length) }} di {{ sorted.length }}</span>
+      <span class="muted small">{{ formatInteger(page * pageSize + 1) }}–{{ formatInteger(Math.min((page + 1) * pageSize, sorted.length)) }} di {{ formatInteger(sorted.length) }}</span>
       <div class="row">
         <UiButton size="sm" :disabled="page === 0" @click="page--">Precedenti</UiButton>
         <UiButton size="sm" :disabled="page >= pageCount - 1" @click="page++">Successivi</UiButton>

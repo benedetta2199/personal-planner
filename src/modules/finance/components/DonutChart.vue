@@ -4,6 +4,7 @@
  * allineate all'arco del genitore. Il centro mostra il totale o il segmento
  * sotto il puntatore. Segmenti separati da uno spazio di 2px.
  */
+import { formatPercent } from '@/core/utils/format'
 import { computed, ref } from 'vue'
 
 export interface DonutSegment {
@@ -115,7 +116,7 @@ const summary = computed(() =>
         <span class="donut__k">{{ hover.ring === 'out' ? parentLabel(hover.parent) : 'Categoria' }}</span>
         <strong class="donut__name">{{ hover.label }}</strong>
         <span class="donut__v num">{{ format(hover.value) }}</span>
-        <span class="donut__pct num">{{ total ? Math.round((hover.value / total) * 1000) / 10 : 0 }}%</span>
+        <span class="donut__pct num">{{ formatPercent(total ? hover.value / total : 0, 1) }}</span>
       </template>
       <template v-else>
         <span class="donut__k">{{ centerTitle }}</span>

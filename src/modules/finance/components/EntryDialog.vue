@@ -7,7 +7,7 @@ import UiConfirmDialog from '@/core/ui/UiConfirmDialog.vue'
 import DescriptionInput from './DescriptionInput.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
-import { formatDate, formatMoney, todayIso } from '@/core/utils/format'
+import { formatDate, formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import { computeAccountBalances, flowTypeOf, norm, subKey, type ExpenseType, type Operation } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { LedgerError, useLedgerStore, type EntryDraft, type EntryPrefill } from '../store/ledgerStore'
@@ -126,7 +126,7 @@ function reset() {
     form.category = op.category
     form.subcategory = op.subcategory
     form.description = op.description
-    form.amount = (op.amount / 100).toFixed(2).replace('.', ',')
+    form.amount = formatAmount(op.amount)
   } else {
     form.kind = 'expense'
     form.expenseType = 'necessary'
@@ -148,7 +148,7 @@ function reset() {
       if (p.category) form.category = p.category
       if (p.subcategory) form.subcategory = p.subcategory
       if (p.description) form.description = p.description
-      if (p.amount) form.amount = (p.amount / 100).toFixed(2).replace('.', ',')
+      if (p.amount) form.amount = formatAmount(p.amount)
     }
   }
 }
@@ -178,7 +178,7 @@ const amountPreview = computed(() => {
 function resolveAmount() {
   if (!amountIsExpr.value) return
   const c = evaluateAmount(form.amount)
-  if (!Number.isNaN(c)) form.amount = (c / 100).toFixed(2).replace('.', ',')
+  if (!Number.isNaN(c)) form.amount = formatAmount(c)
 }
 
 /** Riga degli operatori (solo mobile): nascosta finché non si preme «±». */

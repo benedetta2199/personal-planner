@@ -7,7 +7,7 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
 import EntryDialog from '../components/EntryDialog.vue'
 import { useLedgerStore, type EntryPrefill } from '../store/ledgerStore'
-import { formatDate, formatMoney } from '@/core/utils/format'
+import { formatDate, formatMoney, formatAmount, formatDecimal } from '@/core/utils/format'
 import { readPayrollPdf } from '../data/localFiles'
 import {
   checkPayrollRecord,
@@ -250,7 +250,7 @@ function draftTitle(draft: PayrollDraft) {
 
 function euros(value: number | null, unit: 'money' | 'number') {
   if (value === null) return ''
-  return unit === 'money' ? (value / 100).toFixed(2) : String(value)
+  return unit === 'money' ? formatAmount(value) : formatDecimal(value, 6)
 }
 
 function setValue(draft: PayrollDraft, field: PayrollValueField, unit: 'money' | 'number', event: Event) {

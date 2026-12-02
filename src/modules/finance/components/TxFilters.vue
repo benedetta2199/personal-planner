@@ -9,7 +9,7 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiMultiSelect, { type SelectOption } from '@/core/ui/UiMultiSelect.vue'
-import { todayIso } from '@/core/utils/format'
+import { todayIso, formatInteger } from '@/core/utils/format'
 import { FLOW_TYPES, splitSubKey, subKey, type FinanceDataset, type FinanceFilters, type FlowType, type PeriodPreset } from '../domain'
 import { CARD_THEME_META, FLOW_META } from '../presentation'
 import { useLedgerStore } from '../store/ledgerStore'
@@ -180,10 +180,10 @@ const period = computed({
         <UiMultiSelect v-model="filters.currencies" label="Valuta" :options="currencyOptions" placeholder="Tutte" />
       </div>
       <div class="txf__actions">
-        <span class="muted small">{{ shown }} di {{ total }} movimenti</span>
+        <span class="muted small">{{ formatInteger(shown) }} di {{ formatInteger(total) }} movimenti</span>
         <UiButton variant="ghost" size="sm" icon="close" :disabled="!count" @click="emit('reset')">Reimposta</UiButton>
       </div>
-      <UiButton v-if="isMobile" class="txf__apply" @click="open = false">Mostra {{ shown }} movimenti</UiButton>
+      <UiButton v-if="isMobile" class="txf__apply" @click="open = false">Mostra {{ formatInteger(shown) }} movimenti</UiButton>
     </div>
   </component>
 </template>

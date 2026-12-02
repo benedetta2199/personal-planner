@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatInteger } from '@/core/utils/format'
 import { computed, ref } from 'vue'
 import UiBadge from '@/core/ui/UiBadge.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
@@ -29,7 +30,7 @@ const limit = ref(100)
               {{ s.sheet }}
               <UiBadge v-if="!s.present" :tone="['Conti', 'Valute'].includes(s.sheet) ? 'neutral' : 'warning'">{{ ['Conti', 'Valute'].includes(s.sheet) ? 'facoltativo, assente' : 'assente' }}</UiBadge>
             </td>
-            <td class="r num">{{ s.rowsRead }}</td>
+            <td class="r num">{{ formatInteger(s.rowsRead) }}</td>
             <td class="r num">{{ s.imported }}</td>
             <td class="r num" :class="{ neg: s.skipped > 0 }">{{ s.skipped }}</td>
             <td class="r num">{{ s.duplicates }}</td>
