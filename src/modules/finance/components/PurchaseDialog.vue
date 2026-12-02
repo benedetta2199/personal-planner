@@ -11,6 +11,7 @@
  *
  * Saveback — acquisto pagato dal broker, senza commissioni e senza uscita di denaro:
  * un'entrata «Saveback» e un'uscita «Investimento» della stessa cifra sullo stesso conto.
+ * Nei totali la coppia si compensa: non conta né come entrata né come capitale investito.
  */
 import { computed, reactive, ref, watch } from 'vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
@@ -193,7 +194,7 @@ function save() {
       />
       <p v-if="isSaveback" class="pd__sbnote">
         Il saveback è un acquisto pagato dal broker: nessuna commissione e nessun denaro esce dal conto.
-        Viene registrato come entrata «{{ SAVEBACK_CATEGORY }}» e acquisto della stessa cifra, quindi il saldo del conto non cambia.
+        Le quote entrano nella posizione e nel patrimonio, ma non conta né tra le entrate né tra il capitale investito, e il saldo del conto non cambia.
       </p>
       <div class="pd__field">
         <span>Investimento</span>
@@ -257,7 +258,7 @@ function save() {
       </label>
 
       <p class="muted small">
-        <template v-if="isSaveback">Vengono create un'entrata «{{ SAVEBACK_CATEGORY }}» e un'uscita «Investimento» sulla posizione, della stessa cifra</template>
+        <template v-if="isSaveback">Vengono create un'entrata «{{ SAVEBACK_CATEGORY }}» e un'uscita «Investimento» sulla posizione, della stessa cifra: si compensano e non contano nei totali di entrate e investimenti</template>
         <template v-else-if="selling">Viene creata un'entrata sulla posizione per il venduto</template>
         <template v-else>Viene creata un'uscita «Investimento» sulla posizione</template>
         <template v-if="feeCents > 0"> e un'uscita nella categoria «{{ FEE_CATEGORY }}» per la commissione</template>.

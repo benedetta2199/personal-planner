@@ -208,6 +208,31 @@ describe('saveback', () => {
     const tr = computeAccountBalances(data).find((b) => b.account.name === 'TradeRepublic')!
     expect(tr.balance).toBe(100000 - 10000)
   })
+
+  it('è neutro nei flussi: niente entrata né capitale investito, ma le quote restano nel patrimonio', async () => {
+    const { computeFlowSummary, computeCategoryBreakdown, computeBalanceSeries, isSavebackOp } = await import('../calculations')
+    const data: FinanceDataset = {
+      ...ds([
+        op({ kind: 'income', id: 'm-pay', date: '2026-05-01', category: 'Stipendio', subcategory: '', amount: 200000 }),
+        op({ kind: 'expense', id: 'm-buy1', date: '2026-05-04', amount: 10000 }),
+        op({ kind: 'income', id: 'Entrate:m-sb-abc-in', date: '2026-05-05', category: 'Saveback', subcategory: 'MSCI World', amount: 500 }),
+        op({ kind: 'expense', id: 'Uscite:m-sb-abc', date: '2026-05-05', amount: 500 }),
+      ]),
+      accounts: [{ name: 'TradeRepublic', type: 'liquidity', currency: 'EUR', openingBalance: 0, declared: true }],
+    }
+    expect(data.operations.map(isSavebackOp)).toEqual([false, false, true, true])
+
+    const s = computeFlowSummary(data, data.operations)
+    expect(s).toMatchObject({ income: 200000, invested: 10000, savings: 200000, netCashflow: 190000, saveback: 500 })
+    expect(s.savingsRate).toBe(1)
+
+    expect(computeCategoryBreakdown(data, data.operations, ['income']).map((c) => c.name)).toEqual(['Stipendio'])
+    expect(computeCategoryBreakdown(data, data.operations, ['investment'])[0].total).toBe(10000)
+
+    // Il patrimonio comprende anche le quote del saveback.
+    const [point] = computeBalanceSeries(data, ['2026-05'])
+    expect(point).toMatchObject({ liquidity: 190000, investments: 10500 })
+  })
 })
 
 describe('summarizeInvestmentMonth', () => {

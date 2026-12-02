@@ -4,7 +4,7 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { formatMoney, todayIso } from '@/core/utils/format'
 import {
-  activeFilterCount, daysInMonth, defaultFilters, matchesFilters, toBase,
+  activeFilterCount, daysInMonth, defaultFilters, isSavebackOp, matchesFilters, toBase,
   type FinanceDataset, type FinanceFilters, type Operation,
 } from '../domain'
 import TxRow from './TxRow.vue'
@@ -48,8 +48,8 @@ function dayLabel(iso: string) {
 }
 
 const base = (op: Operation) => toBase(props.dataset, op.amount, op.currency) ?? 0
-/** Effetto sul saldo: + entrate, − uscite, 0 trasferimenti. */
-const signed = (op: Operation) => (op.kind === 'income' ? base(op) : op.kind === 'expense' ? -base(op) : 0)
+/** Effetto sui flussi: + entrate, − uscite, 0 trasferimenti e saveback (acquisto di quote neutro). */
+const signed = (op: Operation) => (isSavebackOp(op) ? 0 : op.kind === 'income' ? base(op) : op.kind === 'expense' ? -base(op) : 0)
 const netText = (v: number) => (v > 0 ? `+${formatMoney(v, cur.value)}` : v < 0 ? `−${formatMoney(-v, cur.value)}` : '')
 
 const groups = computed(() => {
@@ -72,8 +72,8 @@ const cells = computed(() => {
   const byDay = new Map<string, { out: number; inc: number; count: number }>()
   for (const op of visible.value) {
     const d = byDay.get(op.date) ?? { out: 0, inc: 0, count: 0 }
-    if (op.kind === 'expense') d.out += base(op)
-    if (op.kind === 'income') d.inc += base(op)
+    if (op.kind === 'expense' && !isSavebackOp(op)) d.out += base(op)
+    if (op.kind === 'income' && !isSavebackOp(op)) d.inc += base(op)
     d.count++
     byDay.set(op.date, d)
   }

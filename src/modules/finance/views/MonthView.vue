@@ -151,6 +151,7 @@ function onSaved(op: Operation | null) {
             <div class="hero__stat">
               <span class="hero__k"><span class="dot" style="background: var(--flow-investment)" />Investito</span>
               <strong class="num">{{ m(s.invested) }}</strong>
+              <span v-if="s.saveback" class="hero__note muted" title="Quote pagate dal broker: non contano come entrate né come capitale investito">+ {{ m(s.saveback) }} saveback</span>
             </div>
           </div>
         </section>
@@ -260,6 +261,7 @@ function onSaved(op: Operation | null) {
 .hero__stat { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 18px; background: var(--surface-2); min-width: 0; }
 .hero__stat strong { font-size: 1.15rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero__stat .pill { align-self: flex-start; font-size: 0.7rem; }
+.hero__note { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero__k { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-secondary); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 

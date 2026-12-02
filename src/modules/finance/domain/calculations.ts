@@ -12,6 +12,11 @@
  *                             sul conto destinazione. Mai entrata né spesa.
  *                             Se va da liquidità a un conto investimento conta
  *                             come capitale investito (e viceversa come disinvestimento).
+ *  - Saveback               → coppia entrata «Saveback» + uscita Investimento della stessa
+ *                             cifra sullo stesso conto (ID «m-sb-…»). È un acquisto di quote
+ *                             pagato dal broker: NON conta né come entrata né come capitale
+ *                             investito (non è denaro tuo), ma le quote entrano nella posizione
+ *                             e quindi nel patrimonio.
  *
  * Patrimonio = liquidità (saldi conti liquidità)
  *            + investimenti (saldi conti investimento — o valore di mercato se
@@ -76,6 +81,13 @@ export function accountIndex(ds: FinanceDataset): Map<string, Account> {
   return new Map(ds.accounts.map((a) => [a.name, a]))
 }
 
+/**
+ * Voci di un saveback: entrata «Saveback» e uscita Investimento create insieme dall'app,
+ * con ID «m-sb-…» (anche rilette dal foglio: «Uscite:m-sb-…», «Entrate:m-sb-…-in»).
+ */
+export const isSavebackId = (id: string | undefined) => !!id && /(^|:)m-sb-/.test(id)
+export const isSavebackOp = (op: Operation) => op.kind !== 'transfer' && isSavebackId(op.id)
+
 const typeOf = (idx: Map<string, Account>, name: string): AccountType => idx.get(name)?.type ?? 'liquidity'
 
 // ---------------------------------------------------------------------------
@@ -99,6 +111,8 @@ export interface FlowSummary {
   /** Entrate − spese − investimenti: variazione della liquidità. */
   netCashflow: Cents
   savingsRate: number | null
+  /** Quote ricevute con saveback nel periodo: escluse da entrate e capitale investito. */
+  saveback: Cents
   operationCount: number
   missingRates: CurrencyCode[]
 }
@@ -112,8 +126,13 @@ export function computeFlowSummary(ds: FinanceDataset, ops: Operation[]): FlowSu
     invExp: new BaseTotal(ds),
     invTr: new BaseTotal(ds),
     transfers: new BaseTotal(ds),
+    saveback: new BaseTotal(ds),
   }
   for (const op of ops) {
+    if (isSavebackOp(op)) {
+      if (op.kind === 'expense') t.saveback.add(op.amount, op.currency)
+      continue
+    }
     switch (flowTypeOf(op)) {
       case 'income': t.income.add(op.amount, op.currency); break
       case 'necessary': t.necessary.add(op.amount, op.currency); break
@@ -147,6 +166,7 @@ export function computeFlowSummary(ds: FinanceDataset, ops: Operation[]): FlowSu
     savings,
     netCashflow: savings - invested,
     savingsRate: t.income.value > 0 ? savings / t.income.value : null,
+    saveback: t.saveback.value,
     operationCount: ops.length,
     missingRates: [...missing],
   }
@@ -374,7 +394,7 @@ export function computeCategoryBreakdown(ds: FinanceDataset, ops: Operation[], f
   const wanted = new Set(flowTypes)
   const cats = new Map<string, { total: Cents; count: number; subs: Map<string, SubcategoryTotal> }>()
   for (const op of ops) {
-    if (!wanted.has(flowTypeOf(op))) continue
+    if (!wanted.has(flowTypeOf(op)) || isSavebackOp(op)) continue
     const v = toBase(ds, op.amount, op.currency)
     if (v === null) continue
     let c = cats.get(op.category)

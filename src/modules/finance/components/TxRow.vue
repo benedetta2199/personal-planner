@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { formatMoney } from '@/core/utils/format'
-import type { ExpenseType, Operation } from '../domain'
+import { isSavebackOp, type ExpenseType, type Operation } from '../domain'
 import { useLedgerStore } from '../store/ledgerStore'
 import { categoryColor, plainName, tint } from '../presentation'
 import { categoryIcon } from '../categoryIcons'
@@ -18,9 +18,12 @@ const TYPE_LABEL: Record<ExpenseType, string> = { necessary: 'Necessaria', addit
 const kind = computed(() => (props.op.kind === 'income' ? 'income' : 'expense'))
 const catColor = computed(() => categoryColor(ledger.state.config, props.op.category, kind.value))
 const icon = computed(() => categoryIcon(ledger.state.config, props.op.category, kind.value))
-const expenseType = computed(() => (props.op.kind === 'expense' ? props.op.expenseType : null))
+const saveback = computed(() => isSavebackOp(props.op))
+const expenseType = computed(() => (props.op.kind === 'expense' && !saveback.value ? props.op.expenseType : null))
 const amount = computed(() => {
   const o = props.op
+  // Saveback: quote pagate dal broker, non è un'entrata né un'uscita tua.
+  if (saveback.value) return { text: formatMoney(o.amount, o.currency), cls: 'muted' }
   if (o.kind === 'income') return { text: `+${formatMoney(o.amount, o.currency)}`, cls: 'pos' }
   if (o.kind === 'expense') return { text: `−${formatMoney(o.amount, o.currency)}`, cls: 'neg' }
   return { text: formatMoney(o.amount, o.currency), cls: 'muted' }
@@ -44,6 +47,7 @@ const amount = computed(() => {
         <template v-if="op.kind === 'transfer'">{{ op.account }} → {{ op.toAccount }}</template>
         <template v-else>
           <span class="tx__cat">{{ plainName(op.category) || 'Senza categoria' }}</span>
+          <span v-if="saveback" class="tx__type tx__type--saveback" title="Quote pagate dal broker: non conta tra entrate e uscite">Saveback</span>
           <span v-if="expenseType" class="tx__type" :class="`tx__type--${expenseType}`">{{ TYPE_LABEL[expenseType] }}</span>
         </template>
       </span>
@@ -68,5 +72,6 @@ const amount = computed(() => {
 .tx__type--necessary { background: var(--negative-soft); color: var(--flow-necessary); }
 .tx__type--additional { background: var(--warning-soft); color: #a35a12; }
 .tx__type--investment { background: color-mix(in srgb, var(--flow-investment) 12%, var(--surface)); color: var(--flow-investment); }
+.tx__type--saveback { background: var(--positive-soft); color: var(--positive-strong); }
 .tx__amt { font-weight: 600; white-space: nowrap; }
 </style>

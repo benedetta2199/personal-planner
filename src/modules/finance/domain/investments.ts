@@ -9,7 +9,7 @@
  *   vendite riducono quote e costo in proporzione (costo medio).
  * - Senza ticker la posizione è valutata al costo.
  */
-import { toBase } from './calculations.js'
+import { isSavebackId, toBase } from './calculations.js'
 import { subKey } from './filters.js'
 import type { Cents, FinanceDataset, IsoDate, Operation } from './types.js'
 import type { InstrumentType, InvestmentConfig } from './ledger.js'
@@ -67,10 +67,11 @@ interface PositionEvent {
 /**
  * Saveback: acquisto senza commissioni pagato dal broker (non da te). Si registra con due voci
  * sullo stesso conto — un'entrata «Saveback» e un'uscita «Investimento» sulla posizione — così il
- * saldo del conto non cambia, l'investimento cresce e il premio conta come entrata.
- * Le voci hanno ID «m-sb-…» (anche quando rilette dal foglio: «Uscite:m-sb-…»).
+ * saldo del conto non cambia e la posizione riceve le quote (al costo pari all'importo).
+ * Nei flussi la coppia è neutra: non conta né come entrata né come capitale investito
+ * (vedi `isSavebackOp` in calculations). Le voci hanno ID «m-sb-…».
  */
-export const isSavebackId = (id: string | undefined) => !!id && /(^|:)m-sb-/.test(id)
+export { isSavebackId } from './calculations.js'
 
 export interface PositionGroup {
   key: string

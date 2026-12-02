@@ -10,7 +10,7 @@ import UiButton from '@/core/ui/UiButton.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import { formatDate, formatMoney, formatMonth, todayIso } from '@/core/utils/format'
 import { readJson, writeJson } from '@/core/utils/storage'
-import { activeFilterCount, defaultFilters, matchesFilters, resolvePeriod, toBase, type FinanceFilters, type Operation } from '../domain'
+import { activeFilterCount, defaultFilters, isSavebackOp, matchesFilters, resolvePeriod, toBase, type FinanceFilters, type Operation } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import TxRow from './TxRow.vue'
 import TxFilters from './TxFilters.vue'
@@ -66,8 +66,8 @@ function showMore() {
 }
 
 const base = (op: Operation) => toBase(dataset.value, op.amount, op.currency) ?? 0
-/** Effetto sul saldo: + entrate, − uscite, 0 trasferimenti. */
-const signed = (op: Operation) => (op.kind === 'income' ? base(op) : op.kind === 'expense' ? -base(op) : 0)
+/** Effetto sui flussi: + entrate, − uscite, 0 trasferimenti e saveback (acquisto di quote neutro). */
+const signed = (op: Operation) => (isSavebackOp(op) ? 0 : op.kind === 'income' ? base(op) : op.kind === 'expense' ? -base(op) : 0)
 const netText = (v: number) => (v > 0 ? `+${formatMoney(v, cur.value)}` : v < 0 ? `−${formatMoney(-v, cur.value)}` : '')
 
 /** Totali di tutti i movimenti filtrati (non solo quelli mostrati). */
@@ -75,6 +75,7 @@ const totals = computed(() => {
   let inc = 0
   let out = 0
   for (const o of matching.value) {
+    if (isSavebackOp(o)) continue
     if (o.kind === 'income') inc += base(o)
     else if (o.kind === 'expense') out += base(o)
   }
