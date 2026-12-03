@@ -4,8 +4,9 @@ import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
+import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, salaryCreditMonth, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
 import EntryDialog from '../components/EntryDialog.vue'
+import PdfPreview from '../components/PdfPreview.vue'
 import { useLedgerStore, type EntryPrefill } from '../store/ledgerStore'
 import { formatDate, formatMoney, formatAmount, formatDecimal } from '@/core/utils/format'
 import { readPayrollPdf } from '../data/localFiles'
@@ -23,11 +24,11 @@ import { useFinanceStore } from '../store/financeStore'
 interface PayrollDraft {
   record: PayrollRecord
   file: File
-  /** URL locale (blob:) del PDF per l'anteprima affiancata. */
-  pdfUrl: string
   /** Anteprima aperta (rilevante solo su schermi stretti, dove è minimizzabile). */
   previewOpen: boolean
   warnings: string[]
+  /** Voci con importo senza colonna dedicata: finiscono nelle note del foglio. */
+  unrecognized: string[]
   error: string
   saved: PayrollSaveResult | null
   saving: boolean
@@ -115,6 +116,12 @@ function salaryLabel(match: SalaryMatch) {
   return { match: 'Coincide', mismatch: 'Importo diverso', missing: 'Stipendio non trovato', unknown: 'Da verificare' }[match.status]
 }
 
+/** Mese di accredito dello stipendio (quello dopo il cedolino), es. "dicembre 2026". */
+function creditMonthLabel(record: PayrollRecord) {
+  const credit = salaryCreditMonth(record)
+  return credit ? `${monthLabel(credit.month)} ${credit.year}` : ''
+}
+
 // ---- Stipendio non trovato: aggiunta diretta della voce al bilancio -----------
 const entryDialog = ref<{ open: boolean; prefill: EntryPrefill | null }>({ open: false, prefill: null })
 
@@ -126,8 +133,7 @@ function salaryPrefill(record: PayrollRecord): EntryPrefill {
   const last = store.dataset.operations.filter(isSalaryOperation).sort((a, b) => b.date.localeCompare(a.date))[0]
   const category =
     ledger.state.config.categories.find((c) => c.kind === 'income' && normalizeKey(c.name).includes('stipendio'))?.name ?? last?.category ?? 'Stipendio'
-  const year = record.month === 12 ? record.year! + 1 : record.year!
-  const month = record.month === 12 ? 1 : record.month! + 1
+  const { year, month } = salaryCreditMonth(record)!
   const lastDay = new Date(year, month, 0).getDate()
   const day = Math.min(last ? Number(last.date.slice(8, 10)) || 27 : 27, lastDay)
   return {
@@ -151,17 +157,7 @@ const compact = ref(compactMedia?.matches ?? false)
 const onCompactChange = (event: MediaQueryListEvent) => (compact.value = event.matches)
 compactMedia?.addEventListener('change', onCompactChange)
 
-/** Viewer del browser senza barra laterale delle miniature, adattato alla larghezza. */
-function previewSrc(draft: PayrollDraft) {
-  return `${draft.pdfUrl}#navpanes=0&pagemode=none&view=FitH`
-}
-
-function releasePdfs(list: PayrollDraft[]) {
-  for (const draft of list) URL.revokeObjectURL(draft.pdfUrl)
-}
-
 onBeforeUnmount(() => {
-  releasePdfs(drafts.value)
   compactMedia?.removeEventListener('change', onCompactChange)
 })
 
@@ -198,7 +194,6 @@ async function readFiles(files: File[]) {
   progress.value = { done: 0, total: files.length, name: files[0].name }
   readError.value = ''
   readWarnings.value = []
-  releasePdfs(drafts.value)
   drafts.value = []
   const loaded: PayrollDraft[] = []
   const warnings: string[] = []
@@ -214,9 +209,9 @@ async function readFiles(files: File[]) {
       loaded.push({
         record: extraction.record,
         file,
-        pdfUrl: URL.createObjectURL(file),
         previewOpen: false,
         warnings: [...extraction.warnings, ...fileWarnings],
+        unrecognized: extraction.unrecognized,
         error: '',
         saved: null,
         saving: false,
@@ -421,7 +416,10 @@ function setSundayHours(draft: PayrollDraft, event: Event) {
 /** Nota per il foglio: esito della verifica, eseguita anche se il bottone non è stato premuto. */
 async function notesForSave(draft: PayrollDraft): Promise<string> {
   if (!draft.audit.loaded) await loadPrevious(draft)
-  return auditNotes(auditChecks(draft)) || 'Verifica: nessuna anomalia'
+  const audit = auditNotes(auditChecks(draft)) || 'Verifica: nessuna anomalia'
+  const extra = draft.unrecognized.length ? `
+ℹ️ Voci senza colonna dedicata: ${draft.unrecognized.join('; ')}` : ''
+  return audit + extra
 }
 
 async function save(draft: PayrollDraft) {
@@ -472,8 +470,6 @@ function removeDraft(draft: PayrollDraft) {
   const index = drafts.value.indexOf(draft)
   if (index === -1) return
   drafts.value.splice(index, 1)
-  // Revoca dopo l'animazione di uscita, così l'anteprima non sparisce a metà.
-  window.setTimeout(() => URL.revokeObjectURL(draft.pdfUrl), 600)
 }
 
 function savedSummary(result: PayrollSaveResult) {
@@ -616,7 +612,7 @@ function onCardLeave(el: Element, done: () => void) {
       </details>
       <section class="salary" :class="`salary--${salaryMatch(draft.record).status}`" aria-label="Confronto con lo stipendio registrato">
         <div class="salary__head">
-          <strong>Netto in busta vs «Stipendio» nel foglio</strong>
+          <strong>Netto in busta vs «Stipendio» di {{ creditMonthLabel(draft.record) || 'accredito' }}</strong>
           <Transition name="pop" mode="out-in">
             <UiBadge :key="salaryMatch(draft.record).status" :tone="salaryTone(salaryMatch(draft.record))">{{ salaryLabel(salaryMatch(draft.record)) }}</UiBadge>
           </Transition>
@@ -626,7 +622,7 @@ function onCardLeave(el: Element, done: () => void) {
         </template>
         <template v-else-if="salaryMatch(draft.record).status === 'missing'">
           <p class="muted small">
-            Nessuna entrata in categoria «Stipendio» tra {{ formatDate(salaryMatch(draft.record).from!) }} e la fine del mese successivo.
+            Nessuna entrata in categoria «Stipendio» a {{ creditMonthLabel(draft.record) }} ({{ formatDate(salaryMatch(draft.record).from!) }} – {{ formatDate(salaryMatch(draft.record).to!) }}): lo stipendio di un mese viene accreditato in quello successivo.
             <template v-if="!store.dataset.operations.length"> Il foglio delle finanze non è ancora caricato.</template>
           </p>
           <div class="salary__add">
@@ -650,7 +646,7 @@ function onCardLeave(el: Element, done: () => void) {
             </li>
           </ul>
           <div v-if="salaryMatch(draft.record).status === 'mismatch'" class="salary__add">
-            <span class="muted small">L'entrata trovata è di un altro mese?</span>
+            <span class="muted small">L'entrata di {{ creditMonthLabel(draft.record) }} è per un'altra voce?</span>
             <UiButton size="sm" icon="plus" @click="addSalaryEntry(draft.record)">Aggiungi come nuova entrata</UiButton>
           </div>
         </template>
@@ -738,10 +734,7 @@ function onCardLeave(el: Element, done: () => void) {
         >
           {{ draft.previewOpen ? 'Nascondi anteprima PDF' : 'Mostra anteprima PDF' }}
         </UiButton>
-        <template v-if="!compact || draft.previewOpen">
-          <iframe :src="previewSrc(draft)" :title="`Anteprima di ${draft.file.name}`" class="pdf-frame" />
-          <a class="small" :href="draft.pdfUrl" target="_blank" rel="noopener">Apri il PDF in una nuova scheda</a>
-        </template>
+        <PdfPreview v-if="!compact || draft.previewOpen" :file="draft.file" :title="`Anteprima di ${draft.file.name}`" class="review__preview" />
       </div>
       </div>
     </UiCard>
@@ -848,7 +841,6 @@ function onCardLeave(el: Element, done: () => void) {
 .review__form { min-width: 0; }
 .review__form .payroll-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .review__pdf { position: sticky; top: var(--space-4); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.pdf-frame { width: 100%; height: min(85vh, 1100px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .salary { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .salary--match { border-color: var(--positive); }
 .salary--mismatch, .salary--missing { border-color: var(--status-warning); }
@@ -896,7 +888,7 @@ function onCardLeave(el: Element, done: () => void) {
 .link-button { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (max-width: 1100px) { .sk-grid { grid-template-columns: 1fr; } .sk--pdf { height: 44px; } .review { grid-template-columns: minmax(0, 1fr); } .review__pdf { position: static; align-items: flex-start; } .review__pdf .pdf-frame { align-self: stretch; } .pdf-frame { height: 70vh; } }
+@media (max-width: 1100px) { .sk-grid { grid-template-columns: 1fr; } .sk--pdf { height: 44px; } .review { grid-template-columns: minmax(0, 1fr); } .review__pdf { position: static; align-items: flex-start; } .review__preview { align-self: stretch; } }
 @media (max-width: 760px) { .payroll-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .payroll-grid { grid-template-columns: minmax(0, 1fr); } .period label { flex: 1; } .period .input { min-width: 0; width: 100%; } }
 </style>

@@ -1,9 +1,10 @@
 import Papa from 'papaparse'
 import { strFromU8, unzipSync } from 'fflate'
-import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist'
+import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { detectProvider, parseStatementRows, type FileIssue, type StatementProvider, type StatementRow } from '../domain/reconciliation'
 import { extractPayrollRecord, type PayrollExtraction } from '../domain/payroll'
+import { buildPdfLines, type PdfTextItem } from '../domain/payslipLayout'
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -158,29 +159,22 @@ async function sha256(file: File): Promise<string> {
 export async function readPayrollPdf(file: File): Promise<PayrollExtraction> {
   assertFileSize(file)
   if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error('Carica un cedolino in formato PDF.')
-  const document = await getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
-  const lines: { y: number; x: number; text: string }[] = []
-  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
-    const page = await document.getPage(pageNumber)
-    const content = await page.getTextContent()
-    const pageItems = content.items.filter((item) => 'str' in item && item.str.trim())
-    const groups: { y: number; items: { x: number; text: string }[] }[] = []
-    for (const item of pageItems) {
-      if (!('str' in item)) continue
-      const x = item.transform[4]
-      const y = item.transform[5]
-      let group = groups.find((candidate) => Math.abs(candidate.y - y) < 2)
-      if (!group) groups.push((group = { y, items: [] }))
-      // Alcuni cedolini simulano il grassetto ristampando lo stesso testo quasi
-      // sovrapposto: si scarta la copia (equivalente di dedupe_chars di pdfplumber).
-      if (group.items.some((other) => other.text === item.str && Math.abs(other.x - x) < 1.5)) continue
-      group.items.push({ x, text: item.str })
+  const task = await openPdf(file)
+  try {
+    const document = await task.promise
+    const pages: PdfTextItem[][] = []
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      const page = await document.getPage(pageNumber)
+      const content = await page.getTextContent()
+      pages.push(content.items.flatMap((item): PdfTextItem[] => ('str' in item ? [item] : [])))
     }
-    for (const group of groups) {
-      group.items.sort((a, b) => a.x - b.x)
-      lines.push({ y: group.y, x: group.items[0]?.x ?? 0, text: group.items.map((item) => item.text).join(' ').trim() })
-    }
+    return extractPayrollRecord(file.name, buildPdfLines(pages), await sha256(file))
+  } finally {
+    void task.destroy()
   }
-  lines.sort((a, b) => b.y - a.y || a.x - b.x)
-  return extractPayrollRecord(file.name, lines.map((line) => line.text), await sha256(file))
+}
+
+/** Apre un PDF con pdf.js (lettura dei dati e anteprima). `destroy()` libera il worker. */
+export async function openPdf(file: Blob): Promise<PDFDocumentLoadingTask> {
+  return getDocument({ data: new Uint8Array(await file.arrayBuffer()) })
 }

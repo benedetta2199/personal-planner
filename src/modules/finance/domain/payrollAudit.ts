@@ -345,8 +345,10 @@ function checkTotals(record: PayrollRecord): AuditCheck {
   if (!has(d, 'Totale_Competenze') || !has(d, 'Totale_Trattenute') || !has(d, 'Netto_Busta')) {
     return check('totals', title, 'warning', 'Totale competenze, trattenute o netto non letti.')
   }
-  const expected = round2(d.Totale_Competenze - d.Totale_Trattenute)
-  const line = `${eur(d.Totale_Competenze)} − ${eur(d.Totale_Trattenute)} = ${eur(expected)}`
+  // L'arrotondamento in busta (se presente) si somma: competenze − trattenute + arrotondamento = netto.
+  const rounding = value(d, 'Arrotondamento')
+  const expected = round2(d.Totale_Competenze - d.Totale_Trattenute + rounding)
+  const line = `${eur(d.Totale_Competenze)} − ${eur(d.Totale_Trattenute)}${rounding ? ` ${rounding < 0 ? '−' : '+'} ${eur(Math.abs(rounding))} (arrotondamento)` : ''} = ${eur(expected)}`
   // Il netto può differire di qualche centesimo per l'arrotondamento in busta.
   if (Math.abs(expected - d.Netto_Busta) <= 1) return check('totals', title, 'ok', `Competenze − trattenute = netto (${eur(d.Netto_Busta)}).`, [line])
   return check('totals', title, 'error', `Netto in busta ${eur(d.Netto_Busta)}, ma competenze − trattenute fa ${eur(expected)}.`, [line])

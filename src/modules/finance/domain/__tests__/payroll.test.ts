@@ -94,7 +94,7 @@ describe('payroll extraction', () => {
       Paga_Base: 1257.46, Contingenza: 524.22, Terzo_Elemento: 2.07, Totale_Retribuzione_Base: 1783.75,
       Paga_Oraria: 10.61756, Ore_Lavorate: 168, Compenso: 1783.75,
       Retribuzione_Variabile: 216.25, Ore_Festivita_Godute: 8,
-      Contributo_Fondo_EST: 2,
+      Contributo_Fondo_EST: 2, Quota_Iscrizione_FONTE: 3.62,
       Contributo_IVS_Base: 2000, Contributo_IVS_Percentuale: 5.84, Contributo_IVS_Trattenuta: 116.8,
       Contributo_CIGS_Base: 2000, Contributo_CIGS_Percentuale: 0.3, Contributo_CIGS_Trattenuta: 6.01,
       Contr_aggiuntivi_FONTE_Personale_Base: 2000, Contr_aggiuntivi_FONTE_Personale_Percentuale: 0.55, Contr_aggiuntivi_FONTE_Personale: 11,
@@ -161,19 +161,31 @@ describe('net pay vs salary in the sheet', () => {
     income('2026-04-10 18:57:19', 85252),
     income('2026-05-07 13:36:28', 167560),
     income('2026-05-20', 5000, 'Regalo'),
+    income('2026-12-23', 170000),
+    income('2027-01-12', 168000),
   ]
 
-  it('finds the salary paid the following month with the same amount', () => {
+  it('looks for the salary only in the following month', () => {
     const result = compareNetWithSalary({ year: 2026, month: 3, netPay: 85252 }, operations)
-    expect(result).toMatchObject({ status: 'match', difference: 0, from: '2026-03-01', to: '2026-04-31' })
+    expect(result).toMatchObject({ status: 'match', difference: 0, from: '2026-04-01', to: '2026-04-30' })
     expect(result.operation?.date).toBe('2026-04-10 18:57:19')
-    expect(result.candidates).toHaveLength(2)
+    expect(result.candidates).toHaveLength(1)
   })
 
-  it('reports the difference when the amount does not match, preferring the next month', () => {
-    const result = compareNetWithSalary({ year: 2026, month: 4, netPay: 167000 }, operations)
-    expect(result).toMatchObject({ status: 'mismatch', difference: 560 })
+  it('does not match a salary credited in the same month as the payslip', () => {
+    // Cedolino di aprile: l'entrata del 10 aprile è lo stipendio di marzo.
+    const result = compareNetWithSalary({ year: 2026, month: 4, netPay: 85252 }, operations)
+    expect(result).toMatchObject({ status: 'mismatch', difference: 167560 - 85252, from: '2026-05-01', to: '2026-05-31' })
     expect(result.operation?.date).toBe('2026-05-07 13:36:28')
+  })
+
+  it('credits November in December and December in January of the next year', () => {
+    expect(compareNetWithSalary({ year: 2026, month: 11, netPay: 170000 }, operations)).toMatchObject({ status: 'match', from: '2026-12-01', to: '2026-12-31' })
+    expect(compareNetWithSalary({ year: 2026, month: 12, netPay: 168000 }, operations)).toMatchObject({ status: 'match', from: '2027-01-01', to: '2027-01-31' })
+  })
+
+  it('uses the real last day of the month', () => {
+    expect(compareNetWithSalary({ year: 2027, month: 1, netPay: 1 }, operations)).toMatchObject({ status: 'missing', from: '2027-02-01', to: '2027-02-28' })
   })
 
   it('ignores non-salary income and reports a missing salary', () => {
