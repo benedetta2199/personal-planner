@@ -101,8 +101,28 @@ export interface InvestmentConfig {
    */
   adjustment?: number | null
   adjustmentFrom?: string | null
+  /** Classe di attivo scelta a mano (per gli scenari); assente = riconosciuta in automatico. */
+  assetClass?: AssetClass | null
   updatedAt?: string
 }
+
+/** Classi di attivo usate per simulare il portafoglio negli scenari economici. */
+export const ASSET_CLASSES = ['equity', 'equity_em', 'gov_bond', 'short_bond', 'corp_bond', 'linker', 'gold', 'commodities', 'real_estate', 'crypto', 'cash'] as const
+export type AssetClass = (typeof ASSET_CLASSES)[number]
+export const ASSET_CLASS_LABEL: Record<AssetClass, string> = {
+  equity: 'Azioni (paesi sviluppati)',
+  equity_em: 'Azioni (paesi emergenti)',
+  gov_bond: 'Obbligazioni governative',
+  short_bond: 'Obbligazioni a breve',
+  corp_bond: 'Obbligazioni societarie',
+  linker: 'Obbligazioni indicizzate all’inflazione',
+  gold: 'Oro',
+  commodities: 'Materie prime',
+  real_estate: 'Immobiliare',
+  crypto: 'Crypto',
+  cash: 'Liquidità e monetario',
+}
+export const isAssetClass = (v: unknown): v is AssetClass => typeof v === 'string' && (ASSET_CLASSES as readonly string[]).includes(v)
 
 export const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/
 

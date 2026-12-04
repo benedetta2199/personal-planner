@@ -26,7 +26,7 @@ export const MODULE_TABS: Record<string, string[]> = {
   agenda: ['Scadenze', 'Scadenze completate'],
   goals: ['Obiettivi', 'Obiettivi - tappe'],
   habits: ['Abitudini', 'Abitudini - registro'],
-  journal: ['Diario'],
+  journal: ['Diario', 'Benessere'],
 }
 
 export type Cell = string | number | { $date: string }

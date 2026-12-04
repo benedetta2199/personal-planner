@@ -7,7 +7,7 @@ import { extraDays, isEvent, nextDue, recurrenceLabel, type Commitment, type Com
 import { categoryOf } from '@/modules/agenda/domain/catalog'
 import { areaOf, goalProgress, nextMilestone, type Goal } from '@/modules/goals/domain'
 import { bestStreak, completionRate, frequencyLabel, isPeriodic, streak, streakUnit, type Habit } from '@/modules/habits/domain'
-import { MOODS, type JournalEntry } from '@/modules/journal/store'
+import { FOOD_FLAGS, MOODS, filledSections, fmtDuration, isEmptyEntry, normalizeEntry, sleepMinutes, type DayEntry } from '@/modules/agenda/domain/daylog'
 
 export type Cell = string | number | { $date: string }
 export type Tables = Record<string, Cell[][]>
@@ -113,19 +113,53 @@ export function habitsTables(data: { habits: Habit[]; log: Record<string, IsoDay
   }
 }
 
-export function journalTables(data: { entries: Record<IsoDay, JournalEntry> }): Tables {
-  const entries = Object.values(data.entries).sort((a, b) => b.date.localeCompare(a.date))
+const INTENSITY = ['', 'leggero', 'medio', 'intenso']
+const mins = (n: number | null) => (n ? ` ${n} min` : '')
+const note = (s: string) => (s.trim() ? ` – ${s.trim()}` : '')
+const total = (list: { minutes: number | null }[]) => list.reduce((a, x) => a + (x.minutes ?? 0), 0) || ''
+
+/** Pagine del giorno: «Diario» (testo) e «Benessere» (parametri psicofisici), una riga per giorno. */
+export function journalTables(data: { entries: Record<IsoDay, DayEntry> }): Tables {
+  const entries = Object.values(data.entries)
+    .map((e) => normalizeEntry(e))
+    .filter((e) => !isEmptyEntry(e))
+    .sort((a, b) => b.date.localeCompare(a.date))
+  const moodOf = (e: DayEntry) => {
+    const mood = MOODS.find((m) => m.value === e.mood)
+    return mood ? `${mood.emoji} ${mood.label}` : ''
+  }
   return {
     Diario: [
       ['Data', 'Umore', 'Testo', 'Gratitudine', 'Tag'],
+      ...entries
+        .filter((e) => filledSections(e).has('journal'))
+        .map((e) => [day(e.date), moodOf(e), e.text, e.gratitude.filter((g) => g.trim()).join('\n'), e.tags.join(', ')]),
+    ],
+    Benessere: [
+      [
+        'Data', 'Umore', 'Punteggio sonno', 'Ora nanna', 'Sveglia', 'Ore di sonno', 'Allenamento', 'Minuti allenamento',
+        'Segnali alimentazione', 'Acqua (bicchieri)', 'Alimentazione', 'Brain', 'Minuti brain',
+        'Cura di sé', 'Solidarietà', 'Minuti solidarietà',
+      ],
       ...entries.map((e) => {
-        const mood = MOODS.find((m) => m.value === e.mood)
+        const sleep = sleepMinutes(e.sleep)
         return [
           day(e.date),
-          mood ? `${mood.emoji} ${mood.label}` : '',
-          e.text,
-          e.gratitude.filter((g) => g.trim()).join('\n'),
-          e.tags.join(', '),
+          moodOf(e),
+          e.sleep.score ?? '',
+          e.sleep.bedtime ?? '',
+          e.sleep.wake ?? '',
+          sleep === null ? '' : fmtDuration(sleep),
+          e.workouts.map((w) => `${w.type || 'Allenamento'}${mins(w.minutes)}${w.intensity ? ` (${INTENSITY[w.intensity]})` : ''}${note(w.notes)}`).join('\n'),
+          total(e.workouts),
+          FOOD_FLAGS.filter((f) => e.food.flags.includes(f.id)).map((f) => f.label).join(', '),
+          e.food.water ?? '',
+          e.food.notes.trim(),
+          e.brain.map((b) => `${b.category || 'Altro'}${b.title ? `: ${b.title}` : ''}${mins(b.minutes)}${note(b.notes)}`).join('\n'),
+          total(e.brain),
+          e.care.join(', '),
+          e.solidarity.map((x) => `${x.what}${mins(x.minutes)}${note(x.notes)}`).join('\n'),
+          total(e.solidarity),
         ]
       }),
     ],

@@ -8,21 +8,26 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import { fmtLongDay } from '@/core/utils/dates'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import CommitmentDialog from '../components/CommitmentDialog.vue'
+import GameBar from '../components/game/GameBar.vue'
+import GameCelebration from '../components/game/GameCelebration.vue'
 import { useAgendaStore } from '../store/agendaStore'
 
 const store = useAgendaStore()
 const route = useRoute()
 const tabs = computed(() => [
   { name: 'agenda-today', label: 'Oggi', icon: 'sun' as const, badge: store.overdue.length },
+  { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' as const },
   { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle' as const },
   { name: 'agenda-events', label: 'Eventi', icon: 'flag' as const },
-  { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' as const },
+  { name: 'agenda-wellbeing', label: 'Benessere', icon: 'trend' as const },
+  { name: 'agenda-journal', label: 'Diario', icon: 'book' as const },
+  { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame' as const },
   { name: 'agenda-commitments', label: 'Scadenze', icon: 'bell' as const },
   { name: 'goals', label: 'Obiettivi', icon: 'target' as const },
   { name: 'habits', label: 'Abitudini', icon: 'repeat' as const },
 ])
-/** Obiettivi e Abitudini hanno le proprie azioni: «Nuovo task/evento» solo nelle sezioni dell'agenda. */
-const isAgenda = computed(() => String(route.name ?? '').startsWith('agenda-'))
+/** Obiettivi, Abitudini, Benessere, Diario e Traguardi hanno le proprie azioni: «Nuovo task/evento» solo nelle sezioni degli impegni. */
+const isAgenda = computed(() => String(route.name ?? '').startsWith('agenda-') && !['agenda-journal', 'agenda-wellbeing', 'agenda-rewards'].includes(String(route.name)))
 const onEvents = computed(() => route.name === 'agenda-events')
 const onTasks = computed(() => route.name === 'agenda-tasks')
 
@@ -43,18 +48,20 @@ usePrimaryAction(() => {
 
 <template>
   <div class="ag">
-    <UiPageHeader title="Planner" :subtitle="fmtLongDay(store.today)">
+    <UiPageHeader title="Agenda" :subtitle="fmtLongDay(store.today)">
       <template v-if="isAgenda">
         <UiButton :variant="onEvents ? 'secondary' : 'primary'" icon="plus" @click="store.openEditor({ kind: 'task' })">Nuovo task</UiButton>
         <UiButton :variant="onEvents ? 'primary' : 'secondary'" icon="calendar" @click="store.openEditor({ kind: 'event' })">Nuovo evento</UiButton>
       </template>
     </UiPageHeader>
-    <UiTabNav :tabs="tabs" label="Sezioni del planner" />
+    <GameBar />
+    <UiTabNav :tabs="tabs" label="Sezioni dell'agenda" />
     <UiAlert v-if="isAgenda && store.saveFailed" tone="critical" title="Salvataggio non riuscito">
       Il browser non permette di salvare i dati (spazio pieno o modalità privata): le ultime modifiche andranno perse alla chiusura.
     </UiAlert>
     <RouterView />
     <CommitmentDialog />
+    <GameCelebration />
   </div>
 </template>
 

@@ -61,6 +61,12 @@
   --series-8: #3d7bf2;
   --series-other: #a3a8a0;
 
+  /* Scala divergente della correlazione: blu (−1) ↔ grigio neutro (0) ↔ rosso (+1).
+     Poli chiari quanto basta perché il testo scuro resti leggibile in ogni cella. */
+  --corr-negative: #4a90e2;
+  --corr-mid: #f0efec;
+  --corr-positive: #e8605c;
+
   /* Ruoli finanziari → slot della palette (il colore segue l'entità). */
   /* Validati come set (CVD ok): entrate verdi, uscite nei toni del rosso. */
   --flow-income: #5fb84a;

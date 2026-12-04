@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { JWT } from 'google-auth-library'
 import { googleId, investmentCredentialsFromEnv, SheetsError } from './googleSheets.js'
 import { appsScriptFromEnv, type AppsScriptClient } from './appsScript.js'
-import { ISIN_RE, validateInstrument, type InstrumentType, type InvestmentConfig } from '../src/modules/finance/domain/ledger.js'
+import { ISIN_RE, isAssetClass, validateInstrument, type AssetClass, type InstrumentType, type InvestmentConfig } from '../src/modules/finance/domain/ledger.js'
 
 /**
  * Archivio degli strumenti di investimento su un Google Sheet dedicato
@@ -33,6 +33,7 @@ export const HEADERS = [
   'Aggiornato',
   'Correzione valore',
   'Correzione dal',
+  'Classe di attivo',
 ]
 /** Colonne delle versioni precedenti: le nuove vengono aggiunte in coda al primo accesso. */
 const LEGACY_HEADER_COUNT = 14
@@ -101,6 +102,7 @@ export function instrumentToRow(s: StoredInstrument): (string | number)[] {
     i.updatedAt ?? new Date().toISOString(),
     cell(i.adjustment),
     cell(i.adjustmentFrom),
+    cell(i.assetClass),
   ]
 }
 
@@ -126,6 +128,7 @@ export function rowToInstrument(row: unknown[]): StoredInstrument | null {
       updatedAt: str(row[13]) || undefined,
       adjustment: num(row[14]),
       adjustmentFrom: str(row[15]) || null,
+      assetClass: isAssetClass(str(row[16])) ? (str(row[16]) as AssetClass) : null,
     },
   }
 }
@@ -153,6 +156,7 @@ export function parseStored(input: unknown): { value?: StoredInstrument; error?:
     maturity: str(i.maturity) || null,
     adjustment: num(i.adjustment),
     adjustmentFrom: str(i.adjustmentFrom) || null,
+    assetClass: isAssetClass(i.assetClass) ? i.assetClass : null,
     updatedAt: new Date().toISOString(),
   }
   if (instrument.ticker && !/^[A-Z0-9.^=\-]{1,24}$/.test(instrument.ticker)) return { error: 'Ticker non valido.' }
@@ -288,8 +292,9 @@ class InstrumentTable {
     }
     const extra = HEADERS.slice(LEGACY_HEADER_COUNT)
     if (extra.some((h, i) => str(head[LEGACY_HEADER_COUNT + i]) !== h)) {
-      // Scheda di una versione precedente: si aggiungono le colonne nuove, se libere.
-      if (extra.some((_, i) => str(head[LEGACY_HEADER_COUNT + i]) !== '')) {
+      // Scheda di una versione precedente: si aggiungono in coda le colonne nuove, se libere
+      // (quelle già presenti devono avere l'intestazione attesa).
+      if (extra.some((h, i) => { const v = str(head[LEGACY_HEADER_COUNT + i]); return v !== '' && v !== h })) {
         throw new SheetsError('sheet_schema_mismatch', `La scheda «${SHEET_NAME}» ha colonne inattese dopo «Aggiornato».`, 409)
       }
       await this.io.putRow(1, HEADERS)

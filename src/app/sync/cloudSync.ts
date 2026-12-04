@@ -1,5 +1,5 @@
 /**
- * Salvataggio automatico di Agenda, Obiettivi, Abitudini e Diario su un Google Sheet dedicato
+ * Salvataggio automatico di Agenda, Obiettivi, Abitudini e Giornata (diario e benessere) su un Google Sheet dedicato
  * (PLANNER_SHEET_ID sul server, separato dal foglio del bilancio).
  *
  * Ogni modulo ha un orario di ultima modifica: dopo ogni cambiamento il modulo viene inviato
@@ -14,7 +14,7 @@ import { todayDay } from '@/core/utils/dates'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { useGoalsStore } from '@/modules/goals/store'
 import { useHabitsStore } from '@/modules/habits/store'
-import { useJournalStore } from '@/modules/journal/store'
+import { normalizeDayData, useDayStore } from '@/modules/agenda/store/dayStore'
 import { useAuthStore } from '../auth/authStore'
 import { agendaTables, goalsTables, habitsTables, journalTables, type Tables } from './plannerTables'
 
@@ -172,7 +172,7 @@ export const useCloudSync = defineStore('cloudSync', () => {
     const agenda = useAgendaStore()
     const goals = useGoalsStore()
     const habits = useHabitsStore()
-    const journal = useJournalStore()
+    const journal = useDayStore()
 
     modules = [
       {
@@ -200,7 +200,7 @@ export const useCloudSync = defineStore('cloudSync', () => {
         id: 'journal',
         state: storeToRefs(journal).state as Ref<object>,
         isEmpty: (d) => !Object.keys((d as typeof journal.state).entries).length,
-        normalize: (r) => (isObj(r.entries) ? { version: 1, entries: r.entries } : null),
+        normalize: (r) => (isObj(r.entries) ? normalizeDayData(r) : null),
         tables: (d) => journalTables(d as typeof journal.state),
       },
     ]

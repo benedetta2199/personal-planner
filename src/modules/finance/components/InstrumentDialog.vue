@@ -189,7 +189,9 @@ async function save() {
   }
   saving.value = true
   const key = subKey(creating.value ? cat.value : props.category, sub!)
-  await inv.saveInstrumentData(key, cfg)
+  // La classe di attivo si sceglie negli scenari, non qui: si conserva quella già salvata.
+  const assetClass = ledger.state.investments?.[key]?.assetClass ?? null
+  await inv.saveInstrumentData(key, { ...cfg, assetClass })
   saving.value = false
   emit('saved', key)
   emit('close')

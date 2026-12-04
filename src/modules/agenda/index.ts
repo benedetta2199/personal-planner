@@ -6,11 +6,14 @@ const routes: RouteRecordRaw[] = [
     path: '/agenda',
     component: () => import('./views/AgendaLayout.vue'),
     children: [
-      { path: '', name: 'agenda-today', component: () => import('./views/TodayView.vue'), meta: { title: 'Agenda · Oggi' } },
-      { path: 'task', name: 'agenda-tasks', component: () => import('./views/TasksView.vue'), meta: { title: 'Agenda · Task' } },
-      { path: 'eventi', name: 'agenda-events', component: () => import('./views/EventsView.vue'), meta: { title: 'Agenda · Eventi' } },
-      { path: 'calendario', name: 'agenda-calendar', component: () => import('./views/CalendarView.vue'), meta: { title: 'Agenda · Calendario' } },
-      { path: 'scadenze', name: 'agenda-commitments', component: () => import('./views/CommitmentsView.vue'), meta: { title: 'Agenda · Scadenze' } },
+      { path: '', name: 'agenda-today', component: () => import('./views/DayView.vue'), meta: { title: 'Oggi' } },
+      { path: 'task', name: 'agenda-tasks', component: () => import('./views/TasksView.vue'), meta: { title: 'Task' } },
+      { path: 'eventi', name: 'agenda-events', component: () => import('./views/EventsView.vue'), meta: { title: 'Eventi' } },
+      { path: 'calendario', name: 'agenda-calendar', component: () => import('./views/CalendarView.vue'), meta: { title: 'Calendario' } },
+      { path: 'diario', name: 'agenda-journal', component: () => import('./views/JournalView.vue'), meta: { title: 'Diario' } },
+      { path: 'benessere', name: 'agenda-wellbeing', component: () => import('./views/WellbeingView.vue'), meta: { title: 'Benessere' } },
+      { path: 'traguardi', name: 'agenda-rewards', component: () => import('./views/RewardsView.vue'), meta: { title: 'Traguardi' } },
+      { path: 'scadenze', name: 'agenda-commitments', component: () => import('./views/CommitmentsView.vue'), meta: { title: 'Scadenze' } },
       { path: 'obiettivi', name: 'goals', component: () => import('@/modules/goals/GoalsView.vue'), props: { embedded: true }, meta: { title: 'Obiettivi' } },
       { path: 'abitudini', name: 'habits', component: () => import('@/modules/habits/HabitsView.vue'), props: { embedded: true }, meta: { title: 'Abitudini' } },
     ],
@@ -18,13 +21,14 @@ const routes: RouteRecordRaw[] = [
   // Indirizzi delle versioni precedenti (pagine separate)
   { path: '/obiettivi', redirect: { name: 'goals' } },
   { path: '/abitudini', redirect: { name: 'habits' } },
+  { path: '/diario', redirect: (to) => ({ name: to.query.nuovo !== undefined ? 'agenda-today' : 'agenda-journal', query: to.query }) },
 ]
 
-/** Agenda, Obiettivi e Abitudini riuniti in un'unica pagina divisa in sotto-sezioni. */
+/** Agenda: giornata (impegni, benessere, diario), task, eventi, scadenze, obiettivi e abitudini in un'unica pagina divisa in sotto-sezioni. */
 export const agendaModule: AppModule = {
   id: 'agenda',
-  label: 'Planner',
-  description: 'Agenda, task, eventi, scadenze, obiettivi e abitudini',
+  label: 'Agenda',
+  description: 'Giornata, benessere, diario, task, eventi, scadenze, obiettivi e abitudini',
   icon: 'calendar',
   path: '/agenda',
   status: 'active',

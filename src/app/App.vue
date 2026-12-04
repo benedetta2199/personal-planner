@@ -77,7 +77,7 @@ const QUICK_ADD: PrimaryAction = {
     { label: 'Evento', icon: 'calendar', run: agendaNew('event') },
     { label: 'Obiettivo', icon: 'target', run: go('goals') },
     { label: 'Abitudine', icon: 'repeat', run: go('habits') },
-    { label: 'Pagina di diario', icon: 'book', run: go('journal') },
+    { label: 'Diario e benessere di oggi', icon: 'book', run: go('agenda-today') },
   ],
 }
 const fab = computed(() => currentPrimaryAction.value ?? QUICK_ADD)

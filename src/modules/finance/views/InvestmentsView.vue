@@ -11,11 +11,14 @@ import UiEmpty from '@/core/ui/UiEmpty.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import { formatDate, formatDateTime, formatMoney, formatPercent, todayIso, numberFormat, formatDecimal } from '@/core/utils/format'
-import { INSTRUMENT_LABEL, computeLots, norm, splitSubKey, type InvestmentConfig, type Lot, type Operation, type PortfolioPoint, type Position } from '../domain'
+import { INSTRUMENT_LABEL, classifyAsset, validateInstrument, type AssetClass, computeLots, norm, splitSubKey, type InvestmentConfig, type Lot, type Operation, type PortfolioPoint, type Position } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
 import { useLedgerStore } from '../store/ledgerStore'
 import { useInvestmentStore } from '../store/investmentStore'
 import PortfolioChart from '../components/PortfolioChart.vue'
+import AdvancedAnalysis from '../components/analysis/AdvancedAnalysis.vue'
+import type { CorrelationItem } from '../components/analysis/CorrelationPanel.vue'
+import type { ScenarioItem } from '../components/analysis/ScenarioPanel.vue'
 import DonutChart, { type DonutSegment } from '../components/DonutChart.vue'
 import InstrumentDialog from '../components/InstrumentDialog.vue'
 import PurchaseDialog from '../components/PurchaseDialog.vue'
@@ -46,7 +49,8 @@ onMounted(async () => {
   await inv.loadInstruments()
   await inv.refresh()
 })
-watch(() => inv.symbols.join(','), () => inv.refresh())
+// Anche il cambio dell'indice di riferimento scarica le sue quotazioni.
+watch(() => inv.fetchSymbols.join(','), () => inv.refresh())
 
 const s = computed(() => inv.summary)
 const open = computed(() => inv.positions.filter((p) => !p.closed))
@@ -138,6 +142,52 @@ const initials = (p: Position) => {
   return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase()
 }
 const weight = (p: Position) => (s.value.value > 0 ? p.value / s.value.value : 0)
+
+/**
+ * Titoli per la correlazione: posizioni aperte con una quotazione. Più posizioni
+ * sullo stesso ticker sono lo stesso titolo (nome della più grande, pesi sommati).
+ */
+const correlationItems = computed<CorrelationItem[]>(() => {
+  const byTicker = new Map<string, CorrelationItem>()
+  for (const p of open.value) {
+    const history = p.ticker ? inv.quotes[p.ticker]?.history : undefined
+    if (!p.ticker || !history || history.length < 2) continue
+    const existing = byTicker.get(p.ticker)
+    if (existing) existing.weight += p.value
+    else byTicker.set(p.ticker, { key: p.ticker, label: plainName(p.name), short: initials(p), color: colorOf(p), history, weight: p.value })
+  }
+  return [...byTicker.values()]
+})
+
+/** Confronto con il mercato: stessi titoli della correlazione, pesati per valore. */
+const benchmarkHoldings = computed(() => correlationItems.value.map((i) => ({ key: i.key, label: i.label, history: i.history, weight: i.weight })))
+const benchmarkExcluded = computed(() => open.value.filter((p) => !p.ticker || !inv.quotes[p.ticker]?.history?.length).map((p) => plainName(p.name)))
+const benchmarkCoverage = computed(() => (s.value.value > 0 ? benchmarkHoldings.value.reduce((a, h) => a + h.weight, 0) / s.value.value : 0))
+/** Scenari economici: tutte le posizioni aperte, con la classe di attivo (manuale o automatica). */
+const scenarioItems = computed<ScenarioItem[]>(() =>
+  open.value.map((p) => {
+    const cfg = ledger.state.investments?.[p.key]
+    const autoClass = classifyAsset({ type: p.type, names: [p.name, p.quoteName, cfg?.name], ticker: p.ticker, maturity: p.maturity })
+    return {
+      key: p.key,
+      label: plainName(p.name),
+      short: initials(p),
+      color: colorOf(p),
+      value: p.value,
+      assetClass: cfg?.assetClass ?? autoClass,
+      autoClass,
+      manual: !!cfg?.assetClass,
+      canEdit: !!cfg && validateInstrument(cfg).length === 0,
+    }
+  }),
+)
+function setAssetClass(key: string, assetClass: AssetClass | null) {
+  const cfg = ledger.state.investments?.[key]
+  if (!cfg) return
+  void inv.saveInstrumentData(key, { ...cfg, assetClass, updatedAt: undefined })
+}
+
+const benchmarkSymbol = computed({ get: () => inv.benchmark, set: (v: string) => (inv.benchmark = v) })
 
 const movers = computed(() =>
   open.value
@@ -510,6 +560,32 @@ const priceText = (p: Position) =>
             </p>
           </section>
 
+        </div>
+
+        <!-- Colonna laterale ---------------------------------------------------->
+        <aside class="iv__side">
+          <section class="panel" aria-labelledby="iv-alloc">
+            <header class="panel__head">
+              <h2 id="iv-alloc" class="panel__title">Allocazione</h2>
+            </header>
+            <DonutChart :segments="segments" center-title="Valore" :format="m" :size="220" />
+          </section>
+          <section class="panel" aria-labelledby="iv-today">
+            <header class="panel__head">
+              <h2 id="iv-today" class="panel__title">Oggi</h2>
+              <span class="num" :class="tone(s.dayChange)">{{ pct(s.dayChangePct) }}</span>
+            </header>
+            <ul v-if="movers.length" class="movers">
+              <li v-for="p in movers" :key="p.key" :style="{ '--c': colorOf(p) }">
+                <span class="pos__avatar pos__avatar--sm" aria-hidden="true">{{ initials(p) }}</span>
+                <span class="movers__name">{{ plainName(p.name) }}</span>
+                <span class="num" :class="tone(p.dayChange)">{{ p.dayChange! > 0 ? '▲' : '▼' }} {{ formatPercent(Math.abs(p.dayChangePct ?? 0), 2) }}</span>
+              </li>
+            </ul>
+            <p v-else class="muted small">Nessuna variazione giornaliera disponibile.</p>
+          </section>
+          <PlansPanel ref="plansPanel" :positions="buyable" @new-investment="newInvestment" />
+
           <!-- Acquisti di un investimento ------------------------------------>
           <section id="iv-lots" class="panel lots" aria-labelledby="iv-lots-title">
             <header class="panel__head">
@@ -600,33 +676,25 @@ const priceText = (p: Position) =>
             </template>
             <p v-else class="muted small">Nessun investimento da analizzare.</p>
           </section>
-        </div>
-
-        <!-- Colonna laterale ---------------------------------------------------->
-        <aside class="iv__side">
-          <PlansPanel ref="plansPanel" :positions="buyable" @new-investment="newInvestment" />
-          <section class="panel" aria-labelledby="iv-today">
-            <header class="panel__head">
-              <h2 id="iv-today" class="panel__title">Oggi</h2>
-              <span class="num" :class="tone(s.dayChange)">{{ pct(s.dayChangePct) }}</span>
-            </header>
-            <ul v-if="movers.length" class="movers">
-              <li v-for="p in movers" :key="p.key" :style="{ '--c': colorOf(p) }">
-                <span class="pos__avatar pos__avatar--sm" aria-hidden="true">{{ initials(p) }}</span>
-                <span class="movers__name">{{ plainName(p.name) }}</span>
-                <span class="num" :class="tone(p.dayChange)">{{ p.dayChange! > 0 ? '▲' : '▼' }} {{ formatPercent(Math.abs(p.dayChangePct ?? 0), 2) }}</span>
-              </li>
-            </ul>
-            <p v-else class="muted small">Nessuna variazione giornaliera disponibile.</p>
-          </section>
-          <section class="panel" aria-labelledby="iv-alloc">
-            <header class="panel__head">
-              <h2 id="iv-alloc" class="panel__title">Allocazione</h2>
-            </header>
-            <DonutChart :segments="segments" center-title="Valore" :format="m" :size="220" />
-          </section>
         </aside>
       </div>
+
+      <!-- Analisi avanzata (mercato, scenari, correlazione), chiusa di default -->
+      <AdvancedAnalysis
+        v-model:benchmark="benchmarkSymbol"
+        :holdings="benchmarkHoldings"
+        :excluded="benchmarkExcluded"
+        :coverage="benchmarkCoverage"
+        :groups="inv.groups"
+        :current-value="s.value"
+        :currency="cur"
+        :quote="inv.benchmarkQuote"
+        :quote-error="inv.benchmarkError"
+        :loading="inv.loading"
+        :scenario-items="scenarioItems"
+        :correlation-items="correlationItems"
+        @set-class="setAssetClass"
+      />
     </template>
 
     <EntryDialog :open="entryOpen" :operation="entryOp" @close="entryOpen = false" />
@@ -717,7 +785,13 @@ button.pos__row:hover { background: var(--surface-2); }
 .pos__note { margin-top: 12px; }
 
 /* Acquisti per investimento */
-.lots { scroll-margin-top: 16px; }
+.lots { scroll-margin-top: 16px; container-type: inline-size; }
+/* Nella colonna laterale la tabella degli acquisti si stringe: colonne secondarie nascoste. */
+@container (max-width: 560px) {
+  .lots .hide-sm { display: none; }
+  .lots .lots__sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lots .lots__table th, .lots .lots__table td { padding: 8px 5px; }
+}
 .lots__pick { width: min(320px, 100%); }
 .lots__sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
 .lots__sum div { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); min-width: 0; }

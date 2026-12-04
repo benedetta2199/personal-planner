@@ -108,6 +108,34 @@ describe('investments Google Sheet', () => {
     expect((list.body as { instruments: { instrument: { adjustment: unknown } }[] }).instruments[0].instrument.adjustment).toBeNull()
   })
 
+  it('adds the asset class column to the current 16-column sheet', async () => {
+    const current = HEADERS.slice(0, 16)
+    const s = fakeSheets([current, instrumentToRow(bond as never).slice(0, 16)])
+    const list = await handleInvestments(req('GET', s))
+    expect(list.body).toMatchObject({ ok: true })
+    expect(s.rows()[0]).toEqual(HEADERS)
+    expect((list.body as { instruments: { instrument: { assetClass: unknown } }[] }).instruments[0].instrument.assetClass).toBeNull()
+  })
+
+  it('stores a manual asset class and ignores unknown values', async () => {
+    const row = instrumentToRow({ ...bond, instrument: { ...bond.instrument, type: 'bond', assetClass: 'linker' } } as never)
+    expect(rowToInstrument(row)!.instrument.assetClass).toBe('linker')
+    expect(rowToInstrument([...row.slice(0, 16), 'qualcosa'])!.instrument.assetClass).toBeNull()
+
+    const s = fakeSheets()
+    const gold = await handleInvestments(req('PUT', s, { body: { item: { ...bond, instrument: { ...bond.instrument, assetClass: 'gold' } } } }))
+    expect(gold.body).toMatchObject({ ok: true, action: 'inserted' })
+    await handleInvestments(req('PUT', s, { body: { item: { ...bond, key: 'Investimenti␟Altro', subcategory: 'Altro', instrument: { ...bond.instrument, assetClass: 'nonesiste' } } } }))
+    expect(s.rows()[1][16]).toBe('gold')
+    expect(s.rows()[2][16]).toBe('')
+  })
+
+  it('refuses a sheet whose extra columns are not the expected ones', async () => {
+    const s = fakeSheets([[...HEADERS.slice(0, 14), 'Altro', 'Correzione dal']])
+    const list = await handleInvestments(req('GET', s))
+    expect(list.body).toMatchObject({ ok: false, code: 'sheet_schema_mismatch' })
+  })
+
   it('reports a missing sheet configuration', async () => {
     const s = fakeSheets()
     const res = await handleInvestments({ ...req('GET', s), env: { APP_ACCESS_TOKEN: 'secret' } })

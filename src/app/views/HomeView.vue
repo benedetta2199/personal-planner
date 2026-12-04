@@ -14,13 +14,16 @@ import { useGoalsStore } from '@/modules/goals/store'
 import { areaOf, goalProgress, nextMilestone } from '@/modules/goals/domain'
 import { useHabitsStore } from '@/modules/habits/store'
 import { isDueOn, isPeriodic, streak } from '@/modules/habits/domain'
-import { MOODS, useJournalStore } from '@/modules/journal/store'
+import { useDayStore } from '@/modules/agenda/store/dayStore'
+import { useGameStore } from '@/modules/agenda/store/gameStore'
+import { MOODS, fmtDuration, sleepMinutes } from '@/modules/agenda/domain/daylog'
 
 const finance = useFinanceStore()
 const agenda = useAgendaStore()
 const goals = useGoalsStore()
 const habits = useHabitsStore()
-const journal = useJournalStore()
+const journal = useDayStore()
+const game = useGameStore()
 
 onMounted(() => void finance.init())
 
@@ -125,6 +128,8 @@ const journalWeek = computed(() =>
   }),
 )
 const weekEntries = computed(() => journalWeek.value.filter((d) => d.entry).length)
+/** Ore di sonno della notte scorsa (dalla pagina di oggi). */
+const lastSleep = computed(() => (todayEntry.value ? sleepMinutes(todayEntry.value.sleep) : null))
 const journalStreak = computed(() => {
   let n = 0
   let d = todayEntry.value ? today.value : addDaysTo(today.value, -1)
@@ -159,9 +164,13 @@ const journalStreak = computed(() => {
           <UiIcon name="repeat" :size="16" />
           <span><strong class="num">{{ habitsDone }}/{{ todayHabits.length }}</strong> abitudini</span>
         </RouterLink>
-        <RouterLink to="/diario" class="pill">
+        <RouterLink :to="{ name: 'agenda-today' }" class="pill">
           <UiIcon :name="todayEntry ? 'checkCircle' : 'edit'" :size="16" />
-          <span>{{ todayEntry ? 'Diario scritto' : 'Diario da scrivere' }}</span>
+          <span>{{ todayEntry ? 'Giornata compilata' : 'Giornata da compilare' }}</span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'agenda-rewards' }" class="pill" :title="`${game.totalXp} XP · +${game.today.xp.total} oggi`">
+          <span aria-hidden="true">{{ game.level.emoji }}</span>
+          <span><strong class="num">Liv. {{ game.level.level }}</strong> · 🔥 <strong class="num">{{ game.streak.days }}</strong></span>
         </RouterLink>
       </nav>
     </header>
@@ -308,8 +317,8 @@ const journalStreak = computed(() => {
       <section class="tile" style="--mod: var(--series-7)" aria-labelledby="h-journal">
         <header class="tile__head">
           <span class="tile__icon" aria-hidden="true"><UiIcon name="book" /></span>
-          <h2 id="h-journal">Diario</h2>
-          <RouterLink to="/diario" class="tile__open" aria-label="Apri Diario"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
+          <h2 id="h-journal">Giornata</h2>
+          <RouterLink :to="{ name: 'agenda-wellbeing' }" class="tile__open" aria-label="Apri Benessere"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
         <ol class="week" aria-label="Ultimi 7 giorni">
           <li v-for="d in journalWeek" :key="d.date" class="week__day" :class="{ 'week__day--today': d.isToday }">
@@ -326,11 +335,11 @@ const journalStreak = computed(() => {
           </li>
         </ol>
         <p class="muted small">
-          <strong class="num">{{ weekEntries }}</strong> pagine questa settimana · <strong class="num">{{ journalStreak }}</strong> giorni di fila
+          <strong class="num">{{ weekEntries }}</strong> pagine questa settimana · <strong class="num">{{ journalStreak }}</strong> giorni di fila<template v-if="lastSleep !== null"> · 😴 <strong class="num">{{ fmtDuration(lastSleep) }}</strong> stanotte</template>
         </p>
-        <RouterLink to="/diario" class="cta">
+        <RouterLink :to="{ name: 'agenda-today' }" class="cta">
           <UiIcon :name="todayEntry ? 'book' : 'edit'" :size="16" />
-          {{ todayEntry ? 'Rileggi la pagina di oggi' : 'Scrivi la pagina di oggi' }}
+          {{ todayEntry ? 'Apri la giornata di oggi' : 'Compila la giornata di oggi' }}
         </RouterLink>
       </section>
     </div>
