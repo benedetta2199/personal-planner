@@ -97,7 +97,14 @@ function detailLabel(column: string) {
 }
 
 function setDetail(draft: PayrollDraft, column: string, event: Event) {
-  const value = parseDecimal((event.target as HTMLInputElement).value)
+  const input = event.target as HTMLInputElement
+  const raw = input.value.trim()
+  const value = parseDecimal(raw)
+  // Testo non numerico: si ripristina il valore precedente invece di cancellarlo.
+  if (raw && value === null) {
+    input.value = formatDecimal(draft.record.details[column], 6)
+    return
+  }
   if (value === null) delete draft.record.details[column]
   else draft.record.details[column] = value
   draft.saved = null
@@ -243,15 +250,29 @@ function draftTitle(draft: PayrollDraft) {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year}${type !== 'Normale' ? ` · ${type}` : ''}`
 }
 
+/**
+ * Valore mostrato nei campi, in formato italiano ("1.292,46", "33,75").
+ * I campi sono di testo (inputmode decimale): un <input type="number"> scarta i
+ * numeri con la virgola e resterebbe vuoto.
+ */
 function euros(value: number | null, unit: 'money' | 'number') {
   if (value === null) return ''
   return unit === 'money' ? formatAmount(value) : formatDecimal(value, 6)
 }
 
+/** Aggiorna il campo alla conferma (invio o uscita dal campo), accettando "1.292,46" o "1292.46". */
 function setValue(draft: PayrollDraft, field: PayrollValueField, unit: 'money' | 'number', event: Event) {
-  const raw = (event.target as HTMLInputElement).value
-  const value = raw.trim() ? (unit === 'money' ? parseAmount(raw) : parseDecimal(raw)) : null
+  const input = event.target as HTMLInputElement
+  const raw = input.value.trim()
+  const value = raw ? (unit === 'money' ? parseAmount(raw) : parseDecimal(raw)) : null
+  // Testo non numerico: si ripristina il valore precedente invece di cancellarlo.
+  if (raw && (value === null || value < 0)) {
+    input.value = euros(draft.record[field], unit)
+    return
+  }
   draft.record[field] = value
+  // Il valore riformattato ("1292" → "1.292,00") anche se il numero non cambia.
+  input.value = euros(value, unit)
   draft.saved = null
 }
 
@@ -592,12 +613,12 @@ function onCardLeave(el: Element, done: () => void) {
         <label v-for="field in fields" :key="field.key">
           <span class="small secondary">{{ field.label }}<template v-if="field.unit === 'money'"> (€)</template></span>
           <input
-            class="input"
-            type="number"
-            step="0.01"
-            min="0"
+            class="input num"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
             :value="euros(draft.record[field.key], field.unit)"
-            @input="setValue(draft, field.key, field.unit, $event)"
+            @change="setValue(draft, field.key, field.unit, $event)"
           />
         </label>
       </div>
@@ -606,7 +627,7 @@ function onCardLeave(el: Element, done: () => void) {
         <div class="payroll-grid">
           <label v-for="column in detailColumns(draft.record)" :key="column">
             <span class="small secondary">{{ detailLabel(column) }}</span>
-            <input class="input" type="number" step="any" :value="draft.record.details[column]" @input="setDetail(draft, column, $event)" />
+            <input class="input num" type="text" inputmode="decimal" autocomplete="off" :value="formatDecimal(draft.record.details[column], 6)" @change="setDetail(draft, column, $event)" />
           </label>
         </div>
       </details>

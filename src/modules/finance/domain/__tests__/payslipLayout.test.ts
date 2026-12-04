@@ -159,6 +159,18 @@ describe('positioned payslip layout', () => {
   })
 })
 
+describe('november 2026 layout', () => {
+  it('adds up several "Festivita\' non godute" voices (November 2026)', () => {
+    const voices = [
+      L('25-114|* * Z00001 Retribuzione', '281-315|10,82589', '364-420|168,00000 ORE', '537-569|1.818,75'),
+      L("25-150|* * Z01138 Festivita' non godute", '281-315|69,95192', '373-420|1,00000 GG', '549-569|69,95'),
+      L("25-150|* * Z01250 Festivita' non godute", '281-315|69,95192', '373-420|1,00000 GG', '549-569|69,95'),
+    ]
+    const { record } = read([...HEADER, ...voices, ...footer(APRIL_RATEI, ['1.958,65', '0,00', '1.958,65'])])
+    expect(record.details).toMatchObject({ Giorni_Festivita_Non_Godute: 2, Compenso_Festivita_Non_Godute: 139.9, Paga_Giornaliera_Festivita_Non_Godute: 69.95192 })
+  })
+})
+
 describe('pdf text lines', () => {
   const item = (str: string, x: number, y: number, width = 20): PdfTextItem => ({ str, transform: [7, 0, 0, 7, x, y], width })
 
