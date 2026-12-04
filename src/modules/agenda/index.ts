@@ -1,5 +1,6 @@
 import type { AppModule } from '@/app/modules'
 import type { RouteRecordRaw } from 'vue-router'
+import { agendaSections } from './sections'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -33,4 +34,5 @@ export const agendaModule: AppModule = {
   path: '/agenda',
   status: 'active',
   routes,
+  sections: agendaSections,
 }

@@ -17,6 +17,8 @@ export interface AppModule {
   path: string
   status: 'active' | 'planned'
   routes?: RouteRecordRaw[]
+  /** Sezioni raggiungibili direttamente dal sottomenu della barra laterale (nome della route). */
+  sections?: { name: string; label: string; icon: IconName; group?: string }[]
 }
 
 const planned = (id: string, label: string, icon: IconName, description: string): AppModule => ({

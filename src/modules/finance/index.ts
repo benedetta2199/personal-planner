@@ -1,5 +1,5 @@
 import type { AppModule } from '@/app/modules'
-import { financeRoutes } from './routes'
+import { financeRoutes, financeTabs } from './routes'
 
 export const financeModule: AppModule = {
   id: 'finance',
@@ -9,4 +9,5 @@ export const financeModule: AppModule = {
   path: '/finanze',
   status: 'active',
   routes: financeRoutes,
+  sections: [...financeTabs, { name: 'finance-manage', label: 'Gestione', icon: 'gear' }],
 }

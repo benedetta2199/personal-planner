@@ -11,21 +11,11 @@ import CommitmentDialog from '../components/CommitmentDialog.vue'
 import GameBar from '../components/game/GameBar.vue'
 import GameCelebration from '../components/game/GameCelebration.vue'
 import { useAgendaStore } from '../store/agendaStore'
+import { agendaSections } from '../sections'
 
 const store = useAgendaStore()
 const route = useRoute()
-const tabs = computed(() => [
-  { name: 'agenda-today', label: 'Oggi', icon: 'sun' as const, badge: store.overdue.length },
-  { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' as const },
-  { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle' as const },
-  { name: 'agenda-events', label: 'Eventi', icon: 'flag' as const },
-  { name: 'agenda-wellbeing', label: 'Benessere', icon: 'trend' as const },
-  { name: 'agenda-journal', label: 'Diario', icon: 'book' as const },
-  { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame' as const },
-  { name: 'agenda-commitments', label: 'Scadenze', icon: 'bell' as const },
-  { name: 'goals', label: 'Obiettivi', icon: 'target' as const },
-  { name: 'habits', label: 'Abitudini', icon: 'repeat' as const },
-])
+const tabs = computed(() => agendaSections.map((s) => (s.name === 'agenda-today' ? { ...s, badge: store.overdue.length } : s)))
 /** Obiettivi, Abitudini, Benessere, Diario e Traguardi hanno le proprie azioni: «Nuovo task/evento» solo nelle sezioni degli impegni. */
 const isAgenda = computed(() => String(route.name ?? '').startsWith('agenda-') && !['agenda-journal', 'agenda-wellbeing', 'agenda-rewards'].includes(String(route.name)))
 const onEvents = computed(() => route.name === 'agenda-events')

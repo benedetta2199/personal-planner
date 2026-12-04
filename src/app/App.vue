@@ -5,7 +5,7 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiConfirmHost from '@/core/ui/UiConfirmHost.vue'
-import { modules } from './modules'
+import { modules, type AppModule } from './modules'
 import { useCloudSync } from './sync/cloudSync'
 import { useAuthStore } from './auth/authStore'
 import { readJson, writeJson } from '@/core/utils/storage'
@@ -41,6 +41,33 @@ watch(
 const SIDE_KEY = 'gp.sidebar.collapsed'
 const collapsed = ref(readJson<boolean>(SIDE_KEY) === true)
 watch(collapsed, (v) => writeJson(SIDE_KEY, v))
+
+/**
+ * Sottomenu dei moduli nella barra laterale: aperto di default per il modulo in cui ci si trova;
+ * aprendolo o chiudendolo a mano la scelta è ricordata su questo dispositivo.
+ */
+const OPEN_KEY = 'gp.sidebar.open'
+const openChoice = ref<Record<string, boolean>>(readJson<Record<string, boolean>>(OPEN_KEY) ?? {})
+const inModule = (m: AppModule) => route.path === m.path || route.path.startsWith(`${m.path}/`)
+const isOpen = (m: AppModule) => openChoice.value[m.id] ?? inModule(m)
+function toggleOpen(m: AppModule) {
+  openChoice.value = { ...openChoice.value, [m.id]: !isOpen(m) }
+  writeJson(OPEN_KEY, openChoice.value)
+}
+const isSectionOn = (name: string) => route.matched.some((r) => r.name === name)
+type Section = NonNullable<AppModule['sections']>[number]
+/** Sezioni consecutive con lo stesso gruppo, sotto un'unica didascalia. */
+function sectionGroups(m: AppModule): { label?: string; items: Section[] }[] {
+  const out: { label?: string; items: Section[] }[] = []
+  for (const s of m.sections ?? []) {
+    const last = out.at(-1)
+    if (last && last.label === s.group) last.items.push(s)
+    else out.push({ label: s.group, items: [s] })
+  }
+  return out
+}
+/** Numeri da segnalare accanto a una sezione (per ora: impegni in ritardo su «Oggi»). */
+const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue.length : 0)
 
 /** Pagine pubbliche (login): senza barra laterale. */
 const isPublic = computed(() => !!route.meta.public)
@@ -118,11 +145,45 @@ function pick(item: PrimaryMenuItem) {
           <UiIcon name="home" />
           <span class="nav__label">Home</span>
         </RouterLink>
-        <RouterLink v-for="(m, i) in modules" :key="m.id" :to="m.path" class="nav__item" active-class="nav__item--on" :title="m.label" :style="{ order: i < 1 ? 1 : 3 }">
-          <UiIcon :name="m.icon" />
-          <span class="nav__label">{{ m.label }}</span>
-          <span v-if="m.status === 'planned'" class="nav__soon">presto</span>
-        </RouterLink>
+        <div v-for="(m, i) in modules" :key="m.id" class="nav__group" :class="{ 'nav__group--open': m.sections?.length && isOpen(m) }" :style="{ order: i < 1 ? 1 : 3 }">
+          <div class="nav__row">
+            <RouterLink :to="m.path" class="nav__item" :class="{ 'nav__item--parent': m.sections?.length }" active-class="nav__item--on" :title="m.label">
+              <UiIcon :name="m.icon" />
+              <span class="nav__label">{{ m.label }}</span>
+              <span v-if="m.status === 'planned'" class="nav__soon">presto</span>
+            </RouterLink>
+            <button
+              v-if="m.sections?.length"
+              type="button"
+              class="nav__expand"
+              :class="{ 'nav__expand--open': isOpen(m) }"
+              :aria-expanded="isOpen(m)"
+              :aria-controls="`nav-sub-${m.id}`"
+              :aria-label="`${isOpen(m) ? 'Chiudi' : 'Apri'} le sezioni di ${m.label}`"
+              :title="`${isOpen(m) ? 'Chiudi' : 'Apri'} le sezioni`"
+              @click="toggleOpen(m)"
+            >
+              <UiIcon name="chevron" :size="16" />
+            </button>
+          </div>
+          <!-- Sempre nel DOM per l'animazione di apertura; da chiuso è «inert» (né focus né lettori di schermo). -->
+          <div v-if="m.sections?.length" :id="`nav-sub-${m.id}`" class="nav__subwrap" :class="{ 'nav__subwrap--open': isOpen(m) }" :inert="!isOpen(m)">
+            <div class="nav__subinner">
+              <template v-for="g in sectionGroups(m)" :key="g.label ?? 'all'">
+                <span v-if="g.label" class="nav__cap" aria-hidden="true">{{ g.label }}</span>
+                <ul class="nav__sub" :aria-label="g.label ? `${m.label}: ${g.label}` : `Sezioni di ${m.label}`">
+                  <li v-for="s in g.items" :key="s.name">
+                    <RouterLink :to="{ name: s.name }" class="nav__subitem" :class="{ 'nav__subitem--on': isSectionOn(s.name) }" :aria-current="isSectionOn(s.name) ? 'page' : undefined" active-class="" exact-active-class="">
+                      <span class="nav__ico" aria-hidden="true"><UiIcon :name="s.icon" :size="14" /></span>
+                      <span class="nav__sublabel">{{ s.label }}</span>
+                      <span v-if="sectionBadge(s.name)" class="nav__badge num" :aria-label="`${sectionBadge(s.name)} in ritardo`">{{ sectionBadge(s.name) }}</span>
+                    </RouterLink>
+                  </li>
+                </ul>
+              </template>
+            </div>
+          </div>
+        </div>
         <!-- Solo mobile: azione principale della pagina, al centro della barra -->
         <div class="fab-slot" style="order: 2">
           <button type="button" class="fab" :class="{ 'fab--open': fabMenu }" :aria-label="fab.label" :title="fab.label" :aria-expanded="fab.menu ? fabMenu : undefined" :aria-haspopup="fab.menu ? 'menu' : undefined" @click="onFab">
@@ -216,6 +277,55 @@ function pick(item: PrimaryMenuItem) {
 }
 .nav__item:hover { background: var(--brand-soft); color: var(--on-brand); text-decoration: none; }
 .nav__item--on, .nav__item--on:hover { background: var(--ink); color: var(--brand); font-weight: 600; }
+/* Sottomenu delle sezioni di un modulo */
+.nav__group { display: flex; flex-direction: column; border-radius: 24px; transition: background 0.2s ease, box-shadow 0.2s ease, padding 0.2s ease; }
+/* Modulo aperto: lui e le sue sezioni diventano un'unica scheda. */
+.nav__group--open { background: var(--surface); padding: 4px 4px 6px; box-shadow: var(--shadow); }
+.nav__row { position: relative; }
+.nav__row > .nav__item { width: 100%; }
+.nav__item--parent { padding-right: 40px; }
+.nav__expand {
+  position: absolute; right: 5px; top: 50%; translate: 0 -50%; width: 30px; height: 30px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; opacity: 0.7;
+}
+.nav__row:has(.nav__item--on) .nav__expand { color: var(--brand); }
+.nav__expand:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+.nav__expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
+.nav__expand :deep(svg) { transition: transform 0.15s ease; transform: rotate(-90deg); }
+.nav__expand--open :deep(svg) { transform: none; }
+/* Apertura animata: la riga della griglia passa da 0 all'altezza del contenuto. */
+.nav__subwrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease; }
+.nav__subwrap--open { grid-template-rows: 1fr; }
+.nav__subinner { min-height: 0; overflow: hidden; padding: 0 2px; }
+.nav__subwrap--open .nav__subinner { padding-top: 4px; }
+.nav__cap {
+  display: block; padding: 10px 10px 4px; font-size: 0.66rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.nav__cap:first-child { padding-top: 6px; }
+.nav__sub { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.nav__subitem {
+  display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 5px; border-radius: 14px;
+  color: var(--text-secondary); font-size: 0.86rem; font-weight: 500; transition: background 0.15s ease, color 0.15s ease;
+}
+.nav__ico {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 10px;
+  background: var(--surface-2); color: var(--text-secondary); transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.nav__sublabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav__subitem:hover { background: var(--surface-2); color: var(--text-primary); text-decoration: none; }
+.nav__subitem:hover .nav__ico { background: var(--brand-soft); color: var(--on-brand); transform: scale(1.06); }
+.nav__subitem:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav__subitem--on, .nav__subitem--on:hover { background: var(--brand-soft); color: var(--on-brand); font-weight: 600; }
+.nav__subitem--on .nav__ico, .nav__subitem--on:hover .nav__ico { background: var(--ink); color: var(--brand); transform: none; }
+.nav__badge {
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--negative); color: #fff; font-size: 0.7rem; font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav__expand :deep(svg), .nav__subwrap, .nav__group, .nav__ico { transition: none; }
+}
+.side { overflow-y: auto; scrollbar-width: thin; }
 .nav__soon { margin-left: auto; font-size: 0.7rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
 .cloud {
   margin-top: auto;
@@ -263,12 +373,18 @@ function pick(item: PrimaryMenuItem) {
   .shell--collapsed :is(.cloud, .logout) { justify-content: center; }
   .shell--collapsed :is(.nav__item, .brand) { justify-content: center; padding: 10px; }
   .shell--collapsed .side__top { flex-direction: column; gap: 10px; }
+  .shell--collapsed :is(.nav__expand, .nav__subwrap) { display: none; }
+  .shell--collapsed .nav__group--open { background: none; box-shadow: none; padding: 0; }
+  .shell--collapsed .nav__item--parent { padding-right: 10px; }
 }
 @media (max-width: 1024px) {
   .shell { grid-template-columns: 68px minmax(0, 1fr); }
   .brand__name, .nav__label, .nav__soon, .cloud__text, .logout__text, .side__toggle { display: none; }
   .cloud, .logout { justify-content: center; }
   .nav__item, .brand { justify-content: center; padding: 10px; }
+  .nav__expand, .nav__subwrap { display: none; }
+  .nav__group--open { background: none; box-shadow: none; padding: 0; }
+  .nav__item--parent { padding-right: 10px; }
   .main { padding: 28px 28px 40px; }
 }
 
@@ -289,8 +405,15 @@ function pick(item: PrimaryMenuItem) {
     border-top: 1px solid var(--border);
   }
   .side__top, .cloud { display: none; }
+  .side { overflow: visible; }
   .nav { flex-direction: row; justify-content: space-around; width: 100%; gap: 2px; }
   .nav__item { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 0.66rem; flex: 1; min-width: 0; border-radius: 12px; }
+  /* In basso c'è posto solo per i moduli: le sezioni restano nelle schede in cima alla pagina. */
+  .nav__group { flex: 1; min-width: 0; }
+  .nav__row, .nav__row > .nav__item { height: 100%; }
+  .nav__expand, .nav__subwrap { display: none; }
+  .nav__group--open { background: none; box-shadow: none; padding: 0; }
+  .nav__item--parent { padding-right: 4px; }
   .nav__item--on, .nav__item--on:hover { background: var(--brand-soft); color: var(--on-brand); }
   /* «Esci» su mobile è nella Home: la barra resta simmetrica attorno al «+». */
   .logout { display: none; }
