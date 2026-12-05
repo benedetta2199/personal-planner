@@ -16,7 +16,8 @@ import { useHabitsStore } from '@/modules/habits/store'
 import { isDueOn, isPeriodic, streak } from '@/modules/habits/domain'
 import { useDayStore } from '@/modules/agenda/store/dayStore'
 import { useGameStore } from '@/modules/agenda/store/gameStore'
-import { MOODS, fmtDuration, sleepMinutes } from '@/modules/agenda/domain/daylog'
+import { MOODS, SECTIONS, filledSections, fmtDuration, sleepMinutes, summarize } from '@/modules/agenda/domain/daylog'
+import { TIERS, goalText } from '@/modules/agenda/domain/gamification'
 
 const finance = useFinanceStore()
 const agenda = useAgendaStore()
@@ -88,10 +89,42 @@ const dayNum = (d: string) => Number(d.slice(8, 10))
 const monthShort = (d: string) => new Intl.DateTimeFormat('it-IT', { month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 const agendaLinks: QuickLink[] = [
   { label: 'Oggi', to: { name: 'agenda-today' }, icon: 'sun' },
-  { label: 'Task', to: { name: 'agenda-tasks' }, icon: 'checkCircle' },
+  { label: 'Impegni', to: { name: 'agenda-tasks' }, icon: 'checkCircle' },
   { label: 'Calendario', to: { name: 'agenda-calendar' }, icon: 'calendar' },
   { label: 'Scadenze', to: { name: 'agenda-commitments' }, icon: 'bell' },
 ]
+
+// ---- Benessere ----------------------------------------------------------------
+/** Sezioni della giornata di oggi già compilate. */
+const todayFilled = computed(() => new Set<string>(todayEntry.value ? filledSections(todayEntry.value) : []))
+const week7 = computed(() => summarize(journal.get, addDaysTo(today.value, -6), today.value))
+const fmt1 = (v: number | null) => (v === null ? '—' : v.toFixed(1).replace('.', ','))
+const wellKpis = computed(() => {
+  const s = week7.value
+  return [
+    { emoji: '😴', label: 'Sonno medio', value: s.sleepMinutes === null ? '—' : fmtDuration(Math.round(s.sleepMinutes)), hint: s.sleepScore === null ? '' : `punteggio ${Math.round(s.sleepScore)}` },
+    { emoji: '🏋️', label: 'Allenamenti', value: String(s.workoutsByType.reduce((n, w) => n + w.count, 0)), hint: s.workoutMinutes ? `${s.workoutMinutes} min` : '' },
+    { emoji: '🧠', label: 'Brain', value: s.brainMinutes ? fmtDuration(s.brainMinutes) : '—', hint: s.brainDays ? `${s.brainDays} giorni` : '' },
+    { emoji: '💧', label: 'Acqua', value: fmt1(s.water), hint: s.water === null ? '' : 'bicchieri al giorno' },
+    { emoji: '🧴', label: 'Cura di sé', value: `${s.careDays}/7`, hint: 'giorni' },
+    { emoji: '🤝', label: 'Solidarietà', value: String(s.solidarityCount), hint: s.solidarityMinutes ? fmtDuration(s.solidarityMinutes) : '' },
+  ]
+})
+/** Ore di sonno degli ultimi 7 giorni, per il mini grafico (una barra per notte). */
+const sleepWeek = computed(() =>
+  Array.from({ length: 7 }, (_, i) => {
+    const date = addDaysTo(today.value, i - 6)
+    const e = journal.get(date)
+    const min = e ? sleepMinutes(e.sleep) : null
+    return { date, letter: WEEKDAY_LETTERS[isoWeekday(date) - 1], min, isToday: date === today.value }
+  }),
+)
+const sleepMax = computed(() => Math.max(540, ...sleepWeek.value.map((d) => d.min ?? 0)))
+
+// ---- Traguardi ----------------------------------------------------------------
+const questsDone = computed(() => game.today.quests.filter((q) => q.done).length)
+/** La medaglia più vicina a essere ottenuta. */
+const nextBadge = computed(() => [...game.badges].filter((b) => b.next !== null && b.value > 0).sort((a, b) => b.progress - a.progress)[0] ?? game.badges.find((b) => b.next !== null) ?? null)
 
 // ---- Obiettivi --------------------------------------------------------------
 const activeGoals = computed(() => goals.goals.filter((g) => g.status === 'active'))
@@ -165,8 +198,8 @@ const journalStreak = computed(() => {
           <span><strong class="num">{{ habitsDone }}/{{ todayHabits.length }}</strong> abitudini</span>
         </RouterLink>
         <RouterLink :to="{ name: 'agenda-today' }" class="pill">
-          <UiIcon :name="todayEntry ? 'checkCircle' : 'edit'" :size="16" />
-          <span>{{ todayEntry ? 'Giornata compilata' : 'Giornata da compilare' }}</span>
+          <UiIcon :name="todayFilled.size === SECTIONS.length ? 'checkCircle' : 'edit'" :size="16" />
+          <span>Giornata <strong class="num">{{ todayFilled.size }}/{{ SECTIONS.length }}</strong></span>
         </RouterLink>
         <RouterLink :to="{ name: 'agenda-rewards' }" class="pill" :title="`${game.totalXp} XP · +${game.today.xp.total} oggi`">
           <span aria-hidden="true">{{ game.level.emoji }}</span>
@@ -253,6 +286,88 @@ const journalStreak = computed(() => {
         </nav>
       </section>
 
+      <!-- Benessere -->
+      <section class="tile tile--well" style="--mod: var(--series-5)" aria-labelledby="h-well">
+        <header class="tile__head">
+          <span class="tile__icon" aria-hidden="true"><UiIcon name="sun" /></span>
+          <h2 id="h-well">Benessere</h2>
+          <RouterLink :to="{ name: 'agenda-wellbeing' }" class="tile__open" aria-label="Apri Benessere"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
+        </header>
+        <div class="well">
+          <div class="well__today">
+            <span class="eyebrow">Check-in di oggi</span>
+            <ol class="checkin" :aria-label="`${todayFilled.size} sezioni su ${SECTIONS.length} compilate oggi`">
+              <li v-for="s in SECTIONS" :key="s.id" class="checkin__step" :class="{ on: todayFilled.has(s.id) }" :title="`${s.label}${todayFilled.has(s.id) ? ' · compilato' : ''}`">
+                <span aria-hidden="true">{{ s.emoji }}</span>
+              </li>
+            </ol>
+            <div class="sleepbars" role="img" :aria-label="`Ore di sonno degli ultimi 7 giorni: ${sleepWeek.map((d) => (d.min === null ? 'nessun dato' : fmtDuration(d.min))).join(', ')}`">
+              <div v-for="d in sleepWeek" :key="d.date" class="sleepbars__col" :class="{ today: d.isToday }" :title="`${fmtShortDay(d.date)}: ${d.min === null ? 'nessun dato' : fmtDuration(d.min)}`">
+                <span class="sleepbars__bar" :class="{ good: (d.min ?? 0) >= 420, none: d.min === null }" :style="{ height: d.min === null ? '4px' : `${(d.min / sleepMax) * 100}%` }" />
+                <span class="sleepbars__day">{{ d.letter }}</span>
+              </div>
+            </div>
+            <span class="muted small">😴 Ore di sonno · in verde le notti da almeno 7 ore</span>
+            <RouterLink :to="{ name: 'agenda-today' }" class="cta">
+              <UiIcon name="edit" :size="16" />
+              {{ todayFilled.size === SECTIONS.length ? 'Giornata completa! Rivedila' : todayFilled.size ? 'Completa la giornata' : 'Compila la giornata' }}
+            </RouterLink>
+          </div>
+          <div class="well__week">
+            <span class="eyebrow">Ultimi 7 giorni</span>
+            <dl class="kpis">
+              <div v-for="k in wellKpis" :key="k.label" class="kpi">
+                <dt><span aria-hidden="true">{{ k.emoji }}</span> {{ k.label }}</dt>
+                <dd class="num">{{ k.value }}</dd>
+                <span v-if="k.hint" class="kpi__hint">{{ k.hint }}</span>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <!-- Traguardi -->
+      <section class="tile tile--game" style="--mod: var(--series-6)" aria-labelledby="h-game">
+        <header class="tile__head">
+          <span class="tile__icon" aria-hidden="true"><UiIcon name="flame" /></span>
+          <h2 id="h-game">Traguardi</h2>
+          <RouterLink :to="{ name: 'agenda-rewards' }" class="tile__open" aria-label="Apri Traguardi"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
+        </header>
+        <div class="lvl">
+          <span class="lvl__emoji" aria-hidden="true">{{ game.level.emoji }}</span>
+          <div class="lvl__body">
+            <div class="lvl__row">
+              <strong>Liv. {{ game.level.level }} · {{ game.level.title }}</strong>
+              <span class="muted small num">{{ game.totalXp }} XP</span>
+            </div>
+            <div class="bar bar--xp" role="progressbar" :aria-valuenow="Math.round(game.level.progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Verso il livello ${game.level.level + 1}`">
+              <span :style="{ width: `${game.level.progress * 100}%` }" />
+            </div>
+            <span class="muted small">mancano <strong class="num">{{ game.level.to - game.totalXp }}</strong> XP al livello {{ game.level.level + 1 }}</span>
+          </div>
+        </div>
+        <div class="counters">
+          <div :class="{ 'is-hot': game.streak.todayDone }"><strong class="num">🔥 {{ game.streak.days }}</strong><span>serie</span></div>
+          <div><strong class="num">+{{ game.today.xp.total }}</strong><span>XP oggi</span></div>
+          <div><strong class="num">{{ questsDone }}/{{ game.today.quests.length }}</strong><span>missioni</span></div>
+        </div>
+        <ul class="quests">
+          <li v-for="q in game.today.quests" :key="q.quest.id" :class="{ done: q.done }">
+            <span class="quests__check" aria-hidden="true">{{ q.done ? '✓' : q.quest.emoji }}</span>
+            <span class="quests__label">{{ q.quest.label }}</span>
+            <span class="sr-only">{{ q.done ? 'completata' : 'da fare' }}</span>
+          </li>
+        </ul>
+        <div v-if="nextBadge" class="badge-next">
+          <span class="badge-next__emoji" aria-hidden="true">{{ nextBadge.family.emoji }}</span>
+          <div class="badge-next__body">
+            <span class="small"><strong>{{ nextBadge.family.label }}</strong> · verso {{ TIERS[nextBadge.tier].emoji }} {{ TIERS[nextBadge.tier].name }}</span>
+            <div class="bar"><span :style="{ width: `${nextBadge.progress * 100}%`, background: 'var(--series-1)' }" /></div>
+            <span class="muted small num">{{ nextBadge.value }} / {{ nextBadge.next }} — {{ goalText(nextBadge.family, nextBadge.next!) }}</span>
+          </div>
+        </div>
+      </section>
+
       <!-- Obiettivi -->
       <section class="tile" style="--mod: var(--series-3)" aria-labelledby="h-goals">
         <header class="tile__head">
@@ -314,11 +429,11 @@ const journalStreak = computed(() => {
       </section>
 
       <!-- Diario -->
-      <section class="tile" style="--mod: var(--series-7)" aria-labelledby="h-journal">
+      <section class="tile tile--journal" style="--mod: var(--series-7)" aria-labelledby="h-journal">
         <header class="tile__head">
           <span class="tile__icon" aria-hidden="true"><UiIcon name="book" /></span>
-          <h2 id="h-journal">Giornata</h2>
-          <RouterLink :to="{ name: 'agenda-wellbeing' }" class="tile__open" aria-label="Apri Benessere"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
+          <h2 id="h-journal">Diario</h2>
+          <RouterLink :to="{ name: 'agenda-journal' }" class="tile__open" aria-label="Apri il Diario"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
         <ol class="week" aria-label="Ultimi 7 giorni">
           <li v-for="d in journalWeek" :key="d.date" class="week__day" :class="{ 'week__day--today': d.isToday }">
@@ -337,9 +452,9 @@ const journalStreak = computed(() => {
         <p class="muted small">
           <strong class="num">{{ weekEntries }}</strong> pagine questa settimana · <strong class="num">{{ journalStreak }}</strong> giorni di fila<template v-if="lastSleep !== null"> · 😴 <strong class="num">{{ fmtDuration(lastSleep) }}</strong> stanotte</template>
         </p>
-        <RouterLink :to="{ name: 'agenda-today' }" class="cta">
-          <UiIcon :name="todayEntry ? 'book' : 'edit'" :size="16" />
-          {{ todayEntry ? 'Apri la giornata di oggi' : 'Compila la giornata di oggi' }}
+        <RouterLink :to="{ name: 'agenda-today', query: { nuovo: '1' } }" class="cta">
+          <UiIcon :name="todayFilled.has('journal') ? 'book' : 'edit'" :size="16" />
+          {{ todayFilled.has('journal') ? 'Rileggi il diario di oggi' : 'Scrivi il diario di oggi' }}
         </RouterLink>
       </section>
     </div>
@@ -408,11 +523,15 @@ const journalStreak = computed(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     'fin fin agenda'
+    'well well game'
     'goals habits journal';
   gap: var(--space-4);
 }
 .tile--fin { grid-area: fin; }
 .tile--agenda { grid-area: agenda; }
+.tile--well { grid-area: well; }
+.tile--game { grid-area: game; }
+.tile--journal { grid-area: journal; }
 
 .tile {
   --mod-soft: color-mix(in srgb, var(--mod) 13%, var(--surface));
@@ -564,21 +683,70 @@ const journalStreak = computed(() => {
 .cta:hover { background: color-mix(in srgb, var(--mod) 22%, var(--surface)); text-decoration: none; }
 .cta :deep(svg) { color: var(--mod); }
 
+/* ---- Benessere ---- */
+.well { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--space-4); flex: 1; }
+.well__today, .well__week { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.well__today { padding: 18px; border-radius: var(--radius); background: var(--mod-soft); }
+.checkin { list-style: none; margin: 0; padding: 0; display: flex; gap: 5px; flex-wrap: wrap; }
+.checkin__step {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 0.95rem;
+  background: var(--surface); filter: grayscale(1); opacity: 0.5;
+}
+.checkin__step.on { filter: none; opacity: 1; box-shadow: inset 0 0 0 2px var(--positive); }
+.sleepbars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; height: 86px; align-items: end; margin-top: 4px; }
+.sleepbars__col { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.sleepbars__bar { width: min(100%, 18px); max-height: calc(100% - 18px); border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--mod) 45%, var(--surface)); }
+.sleepbars__bar.good { background: var(--mod); }
+.sleepbars__bar.none { background: var(--border-strong); }
+.sleepbars__day { font-size: 0.68rem; font-weight: 600; color: var(--text-muted); }
+.sleepbars__col.today .sleepbars__day { color: var(--text-primary); }
+.well__today .cta { background: var(--surface); }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); min-width: 0; }
+.kpi dt { font-size: 0.76rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi dd { margin: 0; font-size: 1.3rem; font-weight: 500; letter-spacing: -0.02em; }
+.kpi__hint { font-size: 0.72rem; color: var(--text-muted); }
+
+/* ---- Traguardi ---- */
+.lvl { display: flex; align-items: center; gap: var(--space-3); }
+.lvl__emoji { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 1.7rem; background: var(--mod-soft); flex: none; }
+.lvl__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.lvl__row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.lvl__row strong { font-weight: 600; font-size: 0.95rem; }
+.bar--xp { height: 8px; }
+.bar--xp span { background: linear-gradient(90deg, var(--series-6), var(--series-4)); }
+.counters .is-hot strong { color: var(--series-4); }
+.quests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.quests li { display: flex; align-items: center; gap: 10px; font-size: 0.86rem; }
+.quests__check { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); flex: none; font-size: 0.85rem; }
+.quests li.done .quests__check { background: var(--positive); color: #fff; font-weight: 700; }
+.quests li.done .quests__label { text-decoration: line-through; color: var(--text-muted); }
+.badge-next { display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); margin-top: auto; }
+.badge-next__emoji { font-size: 1.5rem; }
+.badge-next__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.badge-next__body .bar { background: var(--surface); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
 /* ---- Responsive ---- */
 @media (max-width: 1200px) {
   .bento {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
       'fin fin'
-      'agenda goals'
-      'habits journal';
+      'well well'
+      'agenda game'
+      'goals habits'
+      'journal journal';
   }
 }
 @media (max-width: 760px) {
   .bento { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
-  .tile--fin, .tile--agenda { grid-area: auto; }
-  .fin { grid-template-columns: minmax(0, 1fr); }
+  .tile--fin, .tile--agenda, .tile--well, .tile--game, .tile--journal { grid-area: auto; }
+  .fin, .well { grid-template-columns: minmax(0, 1fr); }
   .hero { padding: 24px 20px; }
+}
+@media (max-width: 480px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
   .tile { padding: 16px; }
