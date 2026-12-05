@@ -109,10 +109,54 @@ const QUICK_ADD: PrimaryAction = {
 }
 const fab = computed(() => currentPrimaryAction.value ?? QUICK_ADD)
 const fabMenu = ref(false)
-watch(() => route.fullPath, () => (fabMenu.value = false))
+watch(() => route.fullPath, () => {
+  fabMenu.value = false
+  moreMenu.value = false
+})
 function onFab() {
+  moreMenu.value = false
   if (fab.value.menu?.length) fabMenu.value = !fabMenu.value
   else fab.value.run?.()
+}
+
+// ---- Menu «Altro» della barra mobile: salvataggi e uscita ------------------------
+const moreMenu = ref(false)
+function toggleMore() {
+  fabMenu.value = false
+  moreMenu.value = !moreMenu.value
+}
+const savedAtText = computed(() => {
+  const at = cloud.status.at
+  return at ? new Date(at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : null
+})
+/** Stato del salvataggio sul foglio Google, in una riga. */
+const syncLine = computed(() => {
+  const s = cloud.status
+  if (s.state === 'saving') return 'Salvataggio sul foglio in corso…'
+  if (s.state === 'saved') return `Salvato sul foglio Google${savedAtText.value ? ` alle ${savedAtText.value}` : ''}`
+  if (s.state === 'idle') return 'Salvataggio automatico sul foglio Google'
+  return s.message ?? (s.state === 'off' ? 'Foglio non collegato' : 'Non salvato sul foglio')
+})
+function saveNow() {
+  cloud.retry()
+}
+function downloadCalendar() {
+  const blob = new Blob([agenda.exportIcs()], { type: 'text/calendar;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'scadenze.ics'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  moreMenu.value = false
+}
+function goBackup() {
+  moreMenu.value = false
+  void router.push({ name: 'finance-manage-data' })
+}
+function logoutFromMenu() {
+  moreMenu.value = false
+  void logout()
 }
 function pick(item: PrimaryMenuItem) {
   fabMenu.value = false
@@ -190,7 +234,47 @@ function pick(item: PrimaryMenuItem) {
             <UiIcon name="plus" :size="26" />
           </button>
         </div>
+        <!-- Solo mobile: salvataggi ed «Esci», che su schermi grandi sono in fondo alla barra laterale -->
+        <button
+          type="button"
+          class="nav__item more"
+          :class="{ 'more--open': moreMenu, 'more--warn': cloudChip?.tone === 'error' }"
+          style="order: 4"
+          aria-haspopup="menu"
+          :aria-expanded="moreMenu"
+          aria-controls="more-menu"
+          @click="toggleMore"
+        >
+          <span class="more__icon"><UiIcon name="more" /><span v-if="cloudChip?.tone === 'error'" class="more__dot" aria-hidden="true" /></span>
+          <span class="nav__label">Altro</span>
+        </button>
       </nav>
+      <template v-if="moreMenu">
+        <div class="fab-backdrop" aria-hidden="true" @click="moreMenu = false" />
+        <div id="more-menu" class="fab-menu more-menu" role="menu" aria-label="Altro: salvataggi e uscita" @keydown.esc="moreMenu = false">
+          <div class="more-menu__status" :class="cloudChip ? `cloud--${cloudChip.tone}` : ''" role="status">
+            <span class="cloud__dot" aria-hidden="true" />
+            <span>{{ syncLine }}</span>
+          </div>
+          <button type="button" role="menuitem" class="fab-menu__item" :disabled="cloud.status.state === 'saving'" @click="saveNow">
+            <UiIcon name="refresh" :size="18" :class="{ spin: cloud.status.state === 'saving' }" />
+            Salva ora sul foglio Google
+          </button>
+          <button type="button" role="menuitem" class="fab-menu__item" :disabled="!agenda.state.commitments.length" @click="downloadCalendar">
+            <UiIcon name="download" :size="18" />
+            Esporta calendario (.ics)
+          </button>
+          <button type="button" role="menuitem" class="fab-menu__item" @click="goBackup">
+            <UiIcon name="sheet" :size="18" />
+            Backup finanze e dati
+          </button>
+          <hr class="more-menu__sep" />
+          <button type="button" role="menuitem" class="fab-menu__item more-menu__logout" @click="logoutFromMenu">
+            <UiIcon name="logout" :size="18" />
+            Esci
+          </button>
+        </div>
+      </template>
       <template v-if="fabMenu && fab.menu">
         <div class="fab-backdrop" aria-hidden="true" @click="fabMenu = false" />
         <div class="fab-menu" role="menu" :aria-label="fab.label" @keydown.esc="fabMenu = false">
@@ -364,7 +448,7 @@ function pick(item: PrimaryMenuItem) {
 .cloud--error { color: var(--status-warning); }
 .cloud-alert { margin-bottom: var(--space-5); }
 .main { padding: 36px 40px 48px; max-width: 1520px; width: 100%; min-width: 0; }
-.fab-slot, .fab-backdrop, .fab-menu { display: none; }
+.fab-slot, .fab-backdrop, .fab-menu, .more { display: none; }
 
 /* Barra ridotta a sole icone: su richiesta su desktop, sempre su tablet */
 @media (min-width: 641px) {
@@ -446,8 +530,27 @@ function pick(item: PrimaryMenuItem) {
   }
   .fab-menu__item:hover, .fab-menu__item:focus-visible { background: var(--surface-2); outline: none; }
   .fab-menu__item :deep(svg) { color: var(--text-secondary); }
+  .fab-menu__item:disabled { opacity: 0.5; cursor: default; }
+  .fab-menu__item:disabled:hover { background: transparent; }
+
+  /* «Altro»: ultimo pulsante a destra della barra, apre salvataggi ed «Esci» */
+  .more { display: flex; border: 0; background: transparent; font: inherit; cursor: pointer; }
+  .more--open { background: var(--brand-soft); color: var(--on-brand); }
+  .more__icon { position: relative; display: grid; }
+  .more__dot { position: absolute; top: -2px; right: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--status-warning); border: 2px solid var(--surface); }
+  .more-menu { left: auto; right: 12px; transform: none; width: min(320px, calc(100vw - 24px)); }
+  .more-menu__status {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px 12px; margin-bottom: 4px;
+    border-bottom: 1px solid var(--border); font-size: 0.84rem; color: var(--text-secondary);
+  }
+  .more-menu__status.cloud--error { color: var(--status-warning); }
+  .more-menu__sep { border: 0; border-top: 1px solid var(--border); margin: 4px 8px; }
+  .more-menu__logout, .more-menu__logout :deep(svg) { color: var(--negative); }
+  .spin { animation: app-spin 0.9s linear infinite; }
+  @keyframes app-spin { to { transform: rotate(360deg); } }
 }
 @media (max-width: 640px) and (prefers-reduced-motion: reduce) {
   .fab, .fab :deep(svg) { transition: none; }
+  .spin { animation: none; }
 }
 </style>

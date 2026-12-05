@@ -5,7 +5,7 @@
  * (es. Obiettivi dentro il Planner). Un'azione può eseguire subito qualcosa (`run`) o aprire un
  * piccolo menu di scelte (`menu`). Senza azioni registrate il pulsante mostra il menu generale (App).
  */
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, shallowReactive, toValue, type MaybeRefOrGetter } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, shallowReactive, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { IconName } from './icons'
 
@@ -53,15 +53,28 @@ export function usePrimaryAction(action: MaybeRefOrGetter<PrimaryAction | null>)
 
 /**
  * Apertura diretta del modulo di inserimento da un'altra pagina: `?nuovo=1` nell'indirizzo.
- * Esegue `open` una volta e toglie il parametro, così ricaricando la pagina non si riapre.
+ * Esegue `open` e toglie il parametro, così ricaricando la pagina non si riapre.
+ * Funziona sia all'apertura della vista sia quando il parametro arriva con la vista già aperta
+ * (es. «+ Aggiungi → Nuovo obiettivo» mentre si è già su Obiettivi).
  */
 export function useOpenFromQuery(open: () => void) {
   const route = useRoute()
   const router = useRouter()
-  if (route.query.nuovo === undefined) return
-  const rest = { ...route.query }
-  delete rest.nuovo
-  void router.replace({ query: rest })
+  /** Solo la vista della pagina attuale risponde (non una che sta per essere smontata). */
+  const own = route.name
+  function consume(): boolean {
+    if (route.query.nuovo === undefined || route.name !== own) return false
+    const rest = { ...route.query }
+    delete rest.nuovo
+    void router.replace({ query: rest })
+    return true
+  }
   // Dopo il primo render, quando le finestre e i campi della vista esistono già.
-  onMounted(open)
+  if (consume()) onMounted(open)
+  watch(
+    () => route.query.nuovo,
+    (v) => {
+      if (v !== undefined && consume()) open()
+    },
+  )
 }

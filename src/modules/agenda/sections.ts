@@ -1,18 +1,58 @@
 import type { IconName } from '@/core/ui/icons'
 
+export interface AgendaPage {
+  name: string
+  label: string
+  icon: IconName
+}
+export interface AgendaTab extends AgendaPage {
+  /** Pagine raccolte nella scheda (la prima è quella che si apre), mostrate come sotto-schede se più di una. */
+  pages: AgendaPage[]
+}
+
 /**
- * Sezioni dell'agenda: schede in cima alla pagina e sottomenu della barra laterale (dove il gruppo
- * fa da didascalia). Le sezioni dello stesso gruppo vanno tenute vicine.
+ * Le quattro schede dell'agenda. «Traguardi» non è una scheda: si apre dal badge del livello nella barra del gioco
+ * (e dal menu laterale).
  */
-export const agendaSections: { name: string; label: string; icon: IconName; group: string }[] = [
-  { name: 'agenda-today', label: 'Oggi', icon: 'sun', group: 'Giornata' },
-  { name: 'agenda-wellbeing', label: 'Benessere', icon: 'trend', group: 'Giornata' },
-  { name: 'agenda-journal', label: 'Diario', icon: 'book', group: 'Giornata' },
-  { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame', group: 'Giornata' },
-  { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar', group: 'Pianificazione' },
-  { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle', group: 'Pianificazione' },
-  { name: 'agenda-events', label: 'Eventi', icon: 'flag', group: 'Pianificazione' },
-  { name: 'agenda-commitments', label: 'Scadenze', icon: 'bell', group: 'Pianificazione' },
-  { name: 'goals', label: 'Obiettivi', icon: 'target', group: 'Crescita' },
-  { name: 'habits', label: 'Abitudini', icon: 'repeat', group: 'Crescita' },
+export const agendaTabs: AgendaTab[] = [
+  { name: 'agenda-today', label: 'Oggi', icon: 'sun', pages: [{ name: 'agenda-today', label: 'Oggi', icon: 'sun' }] },
+  {
+    name: 'agenda-tasks',
+    label: 'Impegni',
+    icon: 'checkCircle',
+    pages: [
+      { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle' },
+      { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' },
+      { name: 'agenda-events', label: 'Eventi', icon: 'flag' },
+      { name: 'agenda-commitments', label: 'Scadenze', icon: 'bell' },
+    ],
+  },
+  {
+    name: 'agenda-wellbeing',
+    label: 'Benessere',
+    icon: 'trend',
+    pages: [
+      { name: 'agenda-wellbeing', label: 'Andamento', icon: 'trend' },
+      { name: 'agenda-journal', label: 'Diario', icon: 'book' },
+    ],
+  },
+  {
+    name: 'goals',
+    label: 'Crescita',
+    icon: 'target',
+    pages: [
+      { name: 'goals', label: 'Obiettivi', icon: 'target' },
+      { name: 'habits', label: 'Abitudini', icon: 'repeat' },
+    ],
+  },
 ]
+
+/** Scheda a cui appartiene una pagina (null per Traguardi). */
+export const tabOfPage = (name: string) => agendaTabs.find((t) => t.pages.some((p) => p.name === name)) ?? null
+
+/** Sottomenu della barra laterale: tutte le pagine, raggruppate per scheda, più Traguardi. */
+type SidebarSection = AgendaPage & { group: string }
+export const agendaSections: SidebarSection[] = [
+  ...agendaTabs.flatMap((t) => t.pages.map((p): SidebarSection => ({ ...p, group: t.label }))),
+  { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame', group: 'Oggi' } satisfies SidebarSection,
+].sort((a, b) => agendaTabs.findIndex((t) => t.label === a.group) - agendaTabs.findIndex((t) => t.label === b.group))

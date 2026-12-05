@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Barra del gioco in cima all'agenda: livello, XP, serie, punti e missioni di oggi. Un «+XP» vola quando si guadagnano punti. */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import UiIcon from '@/core/ui/UiIcon.vue'
 import { ACTIVE_DAY_XP } from '../../domain/gamification'
 import { useGameStore } from '../../store/gameStore'
 
@@ -54,6 +55,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
       <span class="gb__chip" title="XP guadagnati oggi">⭐ <b class="num">+{{ game.today.xp.total }}</b></span>
       <span class="gb__chip" title="Missioni di oggi completate">🎯 <b class="num">{{ questsDone }}/{{ game.today.quests.length }}</b></span>
     </span>
+    <span class="gb__go" aria-hidden="true">Traguardi <UiIcon name="chevronRight" :size="15" /></span>
     <span class="gb__pops" aria-live="polite">
       <span v-for="p in pops" :key="p.id" class="gb__pop num">+{{ p.n }} XP</span>
     </span>
@@ -82,6 +84,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
 .gb__chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); font-size: 0.85rem; white-space: nowrap; }
 .gb__chip b { font-weight: 600; }
 .gb__chip--off { filter: grayscale(1); opacity: 0.7; }
+.gb__go { display: inline-flex; align-items: center; gap: 2px; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); white-space: nowrap; padding-left: 4px; }
+.gb:hover .gb__go { color: var(--text-primary); }
 .gb__pops { position: absolute; right: 18px; top: -6px; pointer-events: none; }
 .gb__pop { position: absolute; right: 0; white-space: nowrap; font-weight: 700; color: var(--series-4); animation: gb-pop 1.4s ease-out forwards; }
 @keyframes gb-pop {

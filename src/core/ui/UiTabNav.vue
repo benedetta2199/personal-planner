@@ -4,9 +4,10 @@ import { useRoute } from 'vue-router'
 import UiIcon from './UiIcon.vue'
 import type { IconName } from './icons'
 
-defineProps<{ tabs: { name: string; label: string; icon: IconName; badge?: number }[]; label: string }>()
+/** `match`: altre route per cui la scheda risulta attiva (schede che raccolgono più pagine). */
+defineProps<{ tabs: { name: string; label: string; icon: IconName; badge?: number; match?: string[] }[]; label: string }>()
 const route = useRoute()
-const isOn = (name: string) => route.matched.some((r) => r.name === name)
+const isOn = (t: { name: string; match?: string[] }) => route.matched.some((r) => r.name === t.name || (t.match ?? []).includes(String(r.name)))
 </script>
 
 <template>
@@ -16,8 +17,8 @@ const isOn = (name: string) => route.matched.some((r) => r.name === name)
       :key="t.name"
       :to="{ name: t.name }"
       class="tn__tab"
-      :class="{ 'tn__tab--on': isOn(t.name) }"
-      :aria-current="isOn(t.name) ? 'page' : undefined"
+      :class="{ 'tn__tab--on': isOn(t) }"
+      :aria-current="isOn(t) ? 'page' : undefined"
       active-class=""
       exact-active-class=""
     >
