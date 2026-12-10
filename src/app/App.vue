@@ -26,13 +26,17 @@ const cloud = useCloudSync()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
-/** Il salvataggio parte solo dopo il login; a ogni nuovo accesso si riprova subito. */
+/**
+ * Il salvataggio parte solo dopo il login; a ogni nuovo accesso si riprova subito.
+ * Sui dispositivi già collegati si apre anche la sessione del database, senza rifare il login.
+ */
 watch(
   () => auth.isAuthenticated,
   (on) => {
     if (!on) return
     cloud.start()
     cloud.retry()
+    void auth.ensureDbSession()
   },
   { immediate: true },
 )
