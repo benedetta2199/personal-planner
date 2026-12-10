@@ -44,22 +44,23 @@ describe('handleAuthCheck con il database', () => {
     expect((await handleAuthCheck({ method: 'POST', authorization: 'Bearer altro', env: dbEnv, fetchImpl })).status).toBe(401)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
-  it('segnala credenziali del proprietario errate', async () => {
+  it('con credenziali del proprietario errate il login riesce e segnala il problema', async () => {
     const fetchImpl = reply(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' })
     const { status, body } = await handleAuthCheck({ method: 'POST', authorization: 'Bearer segreto', env: dbEnv, fetchImpl })
-    expect(status).toBe(502)
-    expect(body).toMatchObject({ ok: false, code: 'db_login_failed' })
-    expect(!body.ok && body.message).toContain('Invalid login credentials')
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ ok: true, dbError: { code: 'db_login_failed' } })
+    expect(body.ok && body.session).toBeFalsy()
+    expect(body.ok && body.dbError?.message).toContain('Invalid login credentials')
   })
-  it('segnala il database irraggiungibile', async () => {
+  it('con il database irraggiungibile il login riesce e segnala il problema', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('fetch failed')
     }) as unknown as typeof fetch
-    expect((await handleAuthCheck({ method: 'POST', authorization: 'Bearer segreto', env: dbEnv, fetchImpl })).body).toMatchObject({ code: 'db_unavailable' })
+    expect((await handleAuthCheck({ method: 'POST', authorization: 'Bearer segreto', env: dbEnv, fetchImpl })).body).toMatchObject({ ok: true, dbError: { code: 'db_unavailable' } })
   })
   it('richiede URL e chiave pubblica se il proprietario è configurato', async () => {
     const { VITE_SUPABASE_URL: _, ...partial } = dbEnv
-    expect((await handleAuthCheck({ method: 'POST', authorization: 'Bearer segreto', env: partial })).body).toMatchObject({ code: 'db_not_configured' })
+    expect((await handleAuthCheck({ method: 'POST', authorization: 'Bearer segreto', env: partial })).body).toMatchObject({ ok: true, dbError: { code: 'db_not_configured' } })
   })
 })
 

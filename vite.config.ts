@@ -208,6 +208,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'node',
       include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
+      // La cache dei moduli su disco di Vitest 5 si corrompe dopo una modifica ai sorgenti
+      // (tutti i test falliscono con «Cannot read properties of undefined (reading 'config')»).
+      fsModuleCache: false,
     },
   }
 })

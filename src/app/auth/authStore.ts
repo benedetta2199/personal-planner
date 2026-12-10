@@ -28,8 +28,15 @@ interface DbSession {
   refresh_token: string
 }
 
-/** Verifica il token sul server; restituisce la sessione del database, se configurato. */
-async function verify(token: string): Promise<DbSession | null> {
+interface Verified {
+  /** Sessione del database; null se non configurato o non raggiungibile. */
+  session: DbSession | null
+  /** Perché manca la sessione, se il database è configurato ma l'accesso non è riuscito. */
+  dbError: string | null
+}
+
+/** Verifica il token sul server; restituisce anche la sessione del database, se configurato. */
+async function verify(token: string): Promise<Verified> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   let res: Response
@@ -41,10 +48,12 @@ async function verify(token: string): Promise<DbSession | null> {
   } finally {
     clearTimeout(timer)
   }
-  const data = (await res.json().catch(() => null)) as { ok: boolean; code?: string; message?: string; session?: DbSession } | null
+  const data = (await res.json().catch(() => null)) as
+    | { ok: boolean; code?: string; message?: string; session?: DbSession; dbError?: { message?: string } }
+    | null
   if (!data) throw new AuthError('unavailable', `Servizio di accesso non raggiungibile (HTTP ${res.status}).`)
   if (!data.ok) throw new AuthError(data.code ?? 'unknown', data.message ?? 'Accesso non riuscito.')
-  return data.session ?? null
+  return { session: data.session ?? null, dbError: data.dbError ? (data.dbError.message ?? 'Database non raggiungibile.') : null }
 }
 
 async function openDbSession(session: DbSession): Promise<void> {
@@ -59,15 +68,24 @@ export const useAuthStore = defineStore('auth', () => {
   /** Ultimo errore nel collegamento al database (il login con il token resta valido). */
   const dbError = ref<string | null>(null)
 
-  /** Verifica il token sul server e, se valido, lo salva per le sessioni successive. */
+  /**
+   * Verifica il token sul server e, se valido, lo salva per le sessioni successive.
+   * Un problema del database non blocca l'accesso: finisce in `dbError`.
+   */
   async function login(input: string): Promise<void> {
     const value = input.trim()
     if (!value) throw new AuthError('empty', 'Inserisci il token di accesso.')
-    const session = await verify(value)
-    if (session) await openDbSession(session)
-    dbError.value = null
+    const { session, dbError: problem } = await verify(value)
     token.value = value
     writeJson(TOKEN_KEY, value)
+    dbError.value = problem
+    if (session) {
+      try {
+        await openDbSession(session)
+      } catch (e) {
+        dbError.value = (e as Error).message
+      }
+    }
   }
 
   let pending: Promise<boolean> | null = null
@@ -81,9 +99,15 @@ export const useAuthStore = defineStore('auth', () => {
     pending ??= (async () => {
       try {
         const { data } = await db.auth.getSession()
-        if (data.session) return true
-        const session = await verify(token.value)
-        if (!session) return false
+        if (data.session) {
+          dbError.value = null
+          return true
+        }
+        const { session, dbError: problem } = await verify(token.value)
+        if (!session) {
+          dbError.value = problem
+          return false
+        }
         await openDbSession(session)
         dbError.value = null
         return true

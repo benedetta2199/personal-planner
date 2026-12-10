@@ -304,6 +304,10 @@ function pick(item: PrimaryMenuItem) {
         <template #actions><UiButton size="sm" icon="refresh" @click="reload">Ricarica</UiButton></template>
       </UiAlert>
       <template v-else>
+        <UiAlert v-if="auth.isAuthenticated && auth.dbError" tone="warning" title="Database non collegato" class="cloud-alert">
+          {{ auth.dbError }} Per ora i dati restano sui fogli Google come prima.
+          <template #actions><UiButton size="sm" icon="refresh" @click="auth.ensureDbSession()">Riprova</UiButton></template>
+        </UiAlert>
         <UiAlert v-if="showCloudAlert" tone="warning" title="Le modifiche non sono ancora sul foglio Google" class="cloud-alert">
           {{ cloud.status.message }} Restano salvate in questo browser e verranno inviate appena possibile.
           <template #actions>
