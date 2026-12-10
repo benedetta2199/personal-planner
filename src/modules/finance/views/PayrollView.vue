@@ -4,7 +4,7 @@ import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCard from '@/core/ui/UiCard.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isSalaryOperation, salaryCreditMonth, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
+import { auditNotes, auditPayroll, compareNetWithSalary, CORE_FIELD_COLUMNS, isExtraMonthPayroll, isExtraMonthSubcategory, isSalaryOperation, salaryCreditMonth, normalizeKey, PAYROLL_DETAIL_COLUMNS, parseAmount, parseDecimal, type AuditCheck, type AuditStatus, type PatronDay, type PayrollRecord, type PreviousPayroll, type SalaryMatch } from '../domain'
 import EntryDialog from '../components/EntryDialog.vue'
 import PdfPreview from '../components/PdfPreview.vue'
 import { useLedgerStore, type EntryPrefill } from '../store/ledgerStore'
@@ -20,6 +20,7 @@ import {
   type PayrollSaveResult,
 } from '../data/payrollApi'
 import { useFinanceStore } from '../store/financeStore'
+import { persistedState } from '@/core/utils/persisted'
 
 interface PayrollDraft {
   record: PayrollRecord
@@ -50,11 +51,11 @@ interface AuditState {
   source: 'session' | 'sheet' | null
   /** Motivo per cui il cedolino precedente non è disponibile. */
   missingReason: string
-  /** Ore lavorate di domenica dichiarate (null = non indicate). */
+  /** Ore lavorate di domenica dichiarate (default 0; null = campo svuotato, non indicate). */
   sundayHours: number | null
 }
 
-const newAudit = (): AuditState => ({ open: false, loading: false, loaded: false, previous: null, source: null, missingReason: '', sundayHours: null })
+const newAudit = (): AuditState => ({ open: false, loading: false, loaded: false, previous: null, source: null, missingReason: '', sundayHours: 0 })
 
 type SheetCheck =
   | { state: 'idle' | 'checking' | 'new' }
@@ -70,6 +71,32 @@ const readError = ref('')
 const readWarnings = ref<string[]>([])
 const reading = ref(false)
 const inputId = 'payroll-files'
+
+/** Impostazioni delle buste paga (preferenza di questo browser). */
+const { state: settings } = persistedState<{ patron: PatronDay | null }>('gp.finance.payroll.v1', () => ({ patron: { month: 6, day: 24 } }))
+const monthName = (month: number) => new Intl.DateTimeFormat('it-IT', { month: 'long' }).format(new Date(2026, month - 1, 1))
+const daysInMonth = (month: number) => new Date(Date.UTC(2024, month, 0)).getUTCDate()
+
+function setPatronMonth(event: Event) {
+  const month = Number((event.target as HTMLSelectElement).value)
+  if (!month) {
+    settings.value.patron = null
+    return
+  }
+  const day = Math.min(settings.value.patron?.day ?? 1, daysInMonth(month))
+  settings.value.patron = { month, day }
+}
+
+function setPatronDay(event: Event) {
+  const input = event.target as HTMLInputElement
+  const patron = settings.value.patron
+  const day = Math.round(Number(input.value))
+  if (!patron || !Number.isFinite(day) || day < 1 || day > daysInMonth(patron.month)) {
+    input.value = patron ? String(patron.day) : ''
+    return
+  }
+  settings.value.patron = { ...patron, day }
+}
 
 const fields: { key: PayrollValueField; label: string; unit: 'money' | 'number' }[] = [
   { key: 'basePay', label: 'Paga base', unit: 'money' },
@@ -126,7 +153,21 @@ function salaryLabel(match: SalaryMatch) {
 /** Mese di accredito dello stipendio (quello dopo il cedolino), es. "dicembre 2026". */
 function creditMonthLabel(record: PayrollRecord) {
   const credit = salaryCreditMonth(record)
-  return credit ? `${monthLabel(credit.month)} ${credit.year}` : ''
+  if (!credit) return ''
+  const label = `${monthLabel(credit.month)} ${credit.year}`
+  // Tredicesima/quattordicesima: cercata anche nel mese del cedolino.
+  return isExtraMonthPayroll(record) ? `${monthLabel(record.month!)} ${record.year} o ${label}` : label
+}
+
+/** Voce del foglio con cui si confronta il netto: «Stipendio» o «Stipendio › 13-14esima». */
+function salaryTargetLabel(record: PayrollRecord) {
+  return isExtraMonthPayroll(record) ? `Stipendio › ${extraMonthSubcategory()}` : 'Stipendio'
+}
+
+/** Nome della sottocategoria delle mensilità aggiuntive nella configurazione (default "13-14esima"). */
+function extraMonthSubcategory() {
+  const salary = ledger.state.config.categories.find((c) => c.kind === 'income' && normalizeKey(c.name).includes('stipendio'))
+  return salary?.subcategories.find((sub) => isExtraMonthSubcategory(sub.name))?.name ?? '13-14esima'
 }
 
 // ---- Stipendio non trovato: aggiunta diretta della voce al bilancio -----------
@@ -140,6 +181,7 @@ function salaryPrefill(record: PayrollRecord): EntryPrefill {
   const last = store.dataset.operations.filter(isSalaryOperation).sort((a, b) => b.date.localeCompare(a.date))[0]
   const category =
     ledger.state.config.categories.find((c) => c.kind === 'income' && normalizeKey(c.name).includes('stipendio'))?.name ?? last?.category ?? 'Stipendio'
+  const extra = isExtraMonthPayroll(record)
   const { year, month } = salaryCreditMonth(record)!
   const lastDay = new Date(year, month, 0).getDate()
   const day = Math.min(last ? Number(last.date.slice(8, 10)) || 27 : 27, lastDay)
@@ -148,8 +190,8 @@ function salaryPrefill(record: PayrollRecord): EntryPrefill {
     date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
     account: last?.account,
     category,
-    subcategory: last?.category === category ? last.subcategory || undefined : undefined,
-    description: `Stipendio ${draftTitle({ record } as PayrollDraft).toLowerCase()}`,
+    subcategory: extra ? extraMonthSubcategory() : last?.category === category && !isExtraMonthSubcategory(last.subcategory) ? last.subcategory || undefined : undefined,
+    description: `${extra ? record.type : 'Stipendio'} ${draftTitle({ record } as PayrollDraft).toLowerCase()}`,
     amount: record.netPay ?? undefined,
   }
 }
@@ -409,7 +451,7 @@ async function verify(draft: PayrollDraft) {
 }
 
 function auditChecks(draft: PayrollDraft): AuditCheck[] {
-  return auditPayroll(draft.record, { previous: draft.audit.previous, sundayHoursWorked: draft.audit.sundayHours })
+  return auditPayroll(draft.record, { previous: draft.audit.previous, sundayHoursWorked: draft.audit.sundayHours, patron: settings.value.patron })
 }
 
 function auditSummary(checks: AuditCheck[]): { tone: 'good' | 'warning' | 'critical'; label: string } {
@@ -553,6 +595,23 @@ function onCardLeave(el: Element, done: () => void) {
       </ul>
     </UiCard>
 
+    <UiCard title="Impostazioni" subtitle="Usate nella verifica delle buste paga. Restano salvate in questo browser.">
+      <div class="settings">
+        <label>
+          <span class="small secondary">Santo patrono: giorno</span>
+          <input class="input settings__day" type="number" min="1" :max="settings.patron ? daysInMonth(settings.patron.month) : 31" :disabled="!settings.patron" :value="settings.patron?.day ?? ''" @change="setPatronDay" />
+        </label>
+        <label>
+          <span class="small secondary">Mese</span>
+          <select class="input" :value="settings.patron?.month ?? 0" @change="setPatronMonth">
+            <option :value="0">Nessun patrono</option>
+            <option v-for="month in 12" :key="month" :value="month">{{ monthName(month) }}</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted small settings__hint">Il patrono del luogo di lavoro è una festività retribuita: la verifica lo conta insieme alle festività nazionali (anche quando cade di domenica).</p>
+    </UiCard>
+
     <Transition name="fade">
       <UiCard v-if="savedItems.length" title="Salvati su Google Drive" :subtitle="`${savedItems.length} ${savedItems.length === 1 ? 'cedolino salvato' : 'cedolini salvati'} in questa sessione.`">
         <TransitionGroup tag="ul" name="saved" class="saved-list">
@@ -633,7 +692,7 @@ function onCardLeave(el: Element, done: () => void) {
       </details>
       <section class="salary" :class="`salary--${salaryMatch(draft.record).status}`" aria-label="Confronto con lo stipendio registrato">
         <div class="salary__head">
-          <strong>Netto in busta vs «Stipendio» di {{ creditMonthLabel(draft.record) || 'accredito' }}</strong>
+          <strong>Netto in busta vs «{{ salaryTargetLabel(draft.record) }}» di {{ creditMonthLabel(draft.record) || 'accredito' }}</strong>
           <Transition name="pop" mode="out-in">
             <UiBadge :key="salaryMatch(draft.record).status" :tone="salaryTone(salaryMatch(draft.record))">{{ salaryLabel(salaryMatch(draft.record)) }}</UiBadge>
           </Transition>
@@ -643,7 +702,7 @@ function onCardLeave(el: Element, done: () => void) {
         </template>
         <template v-else-if="salaryMatch(draft.record).status === 'missing'">
           <p class="muted small">
-            Nessuna entrata in categoria «Stipendio» a {{ creditMonthLabel(draft.record) }} ({{ formatDate(salaryMatch(draft.record).from!) }} – {{ formatDate(salaryMatch(draft.record).to!) }}): lo stipendio di un mese viene accreditato in quello successivo.
+            Nessuna entrata in «{{ salaryTargetLabel(draft.record) }}» a {{ creditMonthLabel(draft.record) }} ({{ formatDate(salaryMatch(draft.record).from!) }} – {{ formatDate(salaryMatch(draft.record).to!) }}){{ isExtraMonthPayroll(draft.record) ? '.' : ': lo stipendio di un mese viene accreditato in quello successivo.' }}
             <template v-if="!store.dataset.operations.length"> Il foglio delle finanze non è ancora caricato.</template>
           </p>
           <div class="salary__add">
@@ -663,7 +722,7 @@ function onCardLeave(el: Element, done: () => void) {
           </p>
           <ul v-if="salaryMatch(draft.record).candidates.length > 1" class="salary__others small muted">
             <li v-for="op in salaryMatch(draft.record).candidates.filter((c) => c !== salaryMatch(draft.record).operation)" :key="op.id">
-              Altra entrata Stipendio: {{ formatDate(op.date.slice(0, 10)) }} · {{ formatMoney(op.amount, op.currency) }}<template v-if="op.description"> · {{ op.description }}</template>
+              Altra entrata {{ salaryTargetLabel(draft.record) }}: {{ formatDate(op.date.slice(0, 10)) }} · {{ formatMoney(op.amount, op.currency) }}<template v-if="op.description"> · {{ op.description }}</template>
             </li>
           </ul>
           <div v-if="salaryMatch(draft.record).status === 'mismatch'" class="salary__add">
@@ -686,7 +745,7 @@ function onCardLeave(el: Element, done: () => void) {
         <template v-else-if="draft.audit.loaded">
           <p class="muted small">{{ previousLabel(draft) }}</p>
           <label class="audit__sunday small">
-            <span class="secondary">Ore lavorate di domenica nel mese (facoltativo)</span>
+            <span class="secondary">Ore lavorate di domenica nel mese</span>
             <input class="input" type="number" min="0" step="0.5" placeholder="—" :value="draft.audit.sundayHours ?? ''" @input="setSundayHours(draft, $event)" />
           </label>
           <ul class="audit__list">
@@ -853,6 +912,10 @@ function onCardLeave(el: Element, done: () => void) {
   .draft-enter-active, .draft-move, .saved-enter-active, .saved-move, .fade-enter-active, .fade-leave-active, .pop-enter-active, .pop-leave-active,
   .upload, .upload__icon, .progress__bar, .progress__bar::after, .sk, .skeleton-card, .draft, .draft__busy, .review, .draft__done-icon, .salary, .details[open] .payroll-grid { animation: none !important; transition: none !important; }
 }
+.settings { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: end; }
+.settings label { display: flex; flex-direction: column; gap: 4px; }
+.settings__day { width: 90px; }
+.settings__hint { margin: var(--space-3) 0 0; }
 .period { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .period label, .payroll-grid label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .period .input { min-width: 160px; }

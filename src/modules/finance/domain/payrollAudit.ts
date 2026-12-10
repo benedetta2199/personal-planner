@@ -27,6 +27,14 @@ export interface AuditOptions {
   previous?: PreviousPayroll | null
   /** Ore lavorate di domenica dichiarate dall'utente (null = non indicate). */
   sundayHoursWorked?: number | null
+  /** Santo patrono del luogo di lavoro: festività retribuita come quelle nazionali (null = non considerato). */
+  patron?: PatronDay | null
+}
+
+/** Giorno del santo patrono (es. 24 giugno, San Giovanni). */
+export interface PatronDay {
+  month: number
+  day: number
 }
 
 /** Parametri contrattuali usati nei controlli. */
@@ -95,8 +103,18 @@ export function italianHolidays(year: number): Holiday[] {
     .sort((x, y) => x.month - y.month || x.day - y.day)
 }
 
-export function holidaysInMonth(year: number, month: number): Holiday[] {
-  return italianHolidays(year).filter((holiday) => holiday.month === month)
+/** Festività nazionali più il santo patrono, se indicato e non già festa nazionale. */
+export function paidHolidays(year: number, patron: PatronDay | null = null): Holiday[] {
+  const list = italianHolidays(year)
+  if (!patron || list.some((h) => h.month === patron.month && h.day === patron.day)) return list
+  const date = new Date(Date.UTC(year, patron.month - 1, patron.day))
+  // 29 febbraio in un anno non bisestile: nessuna festa patronale.
+  if (date.getUTCMonth() !== patron.month - 1) return list
+  return [...list, { month: patron.month, day: patron.day, name: 'Santo patrono', weekday: date.getUTCDay() }].sort((x, y) => x.month - y.month || x.day - y.day)
+}
+
+export function holidaysInMonth(year: number, month: number, patron: PatronDay | null = null): Holiday[] {
+  return paidHolidays(year, patron).filter((holiday) => holiday.month === month)
 }
 
 // ---- Utilità ------------------------------------------------------------------------
@@ -205,12 +223,12 @@ function checkAmounts(record: PayrollRecord): AuditCheck {
   return check('amounts', title, 'ok', 'Ogni voce a ore corrisponde a ore × paga oraria.', notes)
 }
 
-function checkSundayHolidays(record: PayrollRecord, previous: PreviousPayroll | null): AuditCheck {
+function checkSundayHolidays(record: PayrollRecord, previous: PreviousPayroll | null, patron: PatronDay | null): AuditCheck {
   const d = record.details
   const title = 'Festività cadute di domenica'
   const year = record.year!
   const month = record.month!
-  const sundays = holidaysInMonth(year, month).filter((h) => h.weekday === 0)
+  const sundays = holidaysInMonth(year, month, patron).filter((h) => h.weekday === 0)
   const paidDays = value(d, 'Giorni_Festivita_Non_Godute')
   const paidAmount = value(d, 'Compenso_Festivita_Non_Godute')
   const base = value(d, 'Totale_Retribuzione_Base')
@@ -219,7 +237,7 @@ function checkSundayHolidays(record: PayrollRecord, previous: PreviousPayroll | 
   // Festività di domenica del mese prima non pagate allora: possono arrivare in questo cedolino.
   let carried: Holiday[] = []
   if (previous && isPreviousMonth(record, previous) && !value(previous.details, 'Giorni_Festivita_Non_Godute')) {
-    carried = holidaysInMonth(previous.year, previous.month).filter((h) => h.weekday === 0)
+    carried = holidaysInMonth(previous.year, previous.month, patron).filter((h) => h.weekday === 0)
   }
 
   const notes = sundays.map((h) => `Festiva di domenica: ${holidayLabel(h)}`)
@@ -250,10 +268,10 @@ function checkSundayHolidays(record: PayrollRecord, previous: PreviousPayroll | 
   return check('sunday-holidays', title, 'warning', `In busta ${paidDays} gg di festività non godute, attesi ${expectedDays}.`, notes)
 }
 
-function checkWeekdayHolidays(record: PayrollRecord): AuditCheck {
+function checkWeekdayHolidays(record: PayrollRecord, patron: PatronDay | null): AuditCheck {
   const d = record.details
   const title = 'Festività infrasettimanali'
-  const holidays = holidaysInMonth(record.year!, record.month!)
+  const holidays = holidaysInMonth(record.year!, record.month!, patron)
   const weekdays = holidays.filter((h) => h.weekday >= 1 && h.weekday <= 5)
   const saturdays = holidays.filter((h) => h.weekday === 6)
   const expected = weekdays.length * CCNL_RULES.dailyHours
@@ -263,8 +281,9 @@ function checkWeekdayHolidays(record: PayrollRecord): AuditCheck {
   if (near(found, expected)) {
     return check('weekday-holidays', title, 'ok', expected ? `${hrs(found)} di festività godute, come previsto.` : 'Nessuna festività infrasettimanale nel mese.', notes)
   }
-  const extra = found > expected ? ' Se è il santo patrono del luogo di lavoro, è corretto.' : ''
-  return check('weekday-holidays', title, 'warning', `Festività godute in busta: ${hrs(found)}, attese ${hrs(expected)} dal calendario nazionale.${extra}`, notes)
+  const extra = found > expected && !patron ? ' Se è il santo patrono del luogo di lavoro, è corretto: impostalo nelle impostazioni delle buste paga.' : ''
+  const source = patron ? 'dal calendario nazionale e dal santo patrono' : 'dal calendario nazionale'
+  return check('weekday-holidays', title, 'warning', `Festività godute in busta: ${hrs(found)}, attese ${hrs(expected)} ${source}.${extra}`, notes)
 }
 
 function checkSundayWork(record: PayrollRecord, declared: number | null): AuditCheck {
@@ -358,13 +377,14 @@ function checkTotals(record: PayrollRecord): AuditCheck {
 export function auditPayroll(record: PayrollRecord, options: AuditOptions = {}): AuditCheck[] {
   const previous = options.previous ?? null
   const declared = options.sundayHoursWorked ?? null
+  const patron = options.patron ?? null
   if (!record.year || !record.month) {
     return [check('period', 'Periodo', 'error', 'Indica mese e anno del cedolino per poterlo verificare.')]
   }
   const checks: AuditCheck[] = []
   if (record.type === 'Normale') {
     checks.push(checkHours(record, previous), checkPayRate(record, previous), checkAmounts(record))
-    checks.push(checkSundayHolidays(record, previous), checkWeekdayHolidays(record), checkSundayWork(record, declared), checkLeave(record, previous))
+    checks.push(checkSundayHolidays(record, previous, patron), checkWeekdayHolidays(record, patron), checkSundayWork(record, declared), checkLeave(record, previous))
   } else {
     checks.push(check('extra', 'Mensilità aggiuntiva', 'info', `${record.type}: i controlli su ore, festività e ratei valgono solo per il cedolino ordinario.`))
   }

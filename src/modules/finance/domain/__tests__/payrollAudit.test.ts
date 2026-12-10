@@ -93,6 +93,20 @@ describe('payroll audit', () => {
     expect(byId(auditPayroll(read(SEPTEMBER), { sundayHoursWorked: 0 }))['sunday-work'].status).toBe('ok')
   })
 
+  it('counts the patron saint day among weekday holidays', () => {
+    const june = read(SEPTEMBER)
+    june.month = 6
+    june.details.Ore_Festivita_Godute = 16 // 2 giugno + 24 giugno, entrambi infrasettimanali nel 2026
+    const without = byId(auditPayroll(june))['weekday-holidays']
+    expect(without.status).toBe('warning')
+    expect(without.message).toContain('santo patrono')
+    const withPatron = byId(auditPayroll(june, { patron: { month: 6, day: 24 } }))['weekday-holidays']
+    expect(withPatron.status).toBe('ok')
+    expect(withPatron.notes).toContain('Festiva: mercoledì 24 giugno (Santo patrono)')
+    // Un patrono che coincide con una festa nazionale non si conta due volte.
+    expect(holidaysInMonth(2026, 6, { month: 6, day: 2 })).toHaveLength(1)
+  })
+
   it('summarises only anomalies for the sheet notes', () => {
     const lines = OCTOBER.filter((line) => !line.includes('Z00260'))
     const notes = auditNotes(auditPayroll(read(lines), { previous: previousOf(read(SEPTEMBER)) }))

@@ -591,6 +591,17 @@ export function isSalaryOperation(operation: Operation): operation is IncomeOper
   return operation.kind === 'income' && normalizeKey(operation.category).includes('stipendio')
 }
 
+/** Sottocategoria delle mensilità aggiuntive (es. "13-14esima", "Tredicesima"). */
+export function isExtraMonthSubcategory(subcategory: string): boolean {
+  const key = normalizeKey(subcategory)
+  return key.includes('1314') || /^1[34](a|ma|esima)/.test(key) || key.includes('tredicesim') || key.includes('quattordicesim')
+}
+
+/** La busta è una tredicesima o quattordicesima? */
+export function isExtraMonthPayroll(record: Pick<PayrollRecord, 'type'>): boolean {
+  return record.type === 'Tredicesima' || record.type === 'Quattordicesima'
+}
+
 /** Mese in cui viene accreditato il cedolino: quello successivo (novembre → dicembre). */
 export function salaryCreditMonth(record: Pick<PayrollRecord, 'year' | 'month'>): { year: number; month: number } | null {
   if (!record.year || !record.month) return null
@@ -602,15 +613,20 @@ export function salaryCreditMonth(record: Pick<PayrollRecord, 'year' | 'month'>)
  * Lo stipendio di un mese viene accreditato nel mese successivo (cedolino di
  * novembre → bonifico di dicembre): si cerca solo in quel mese, dal primo
  * all'ultimo giorno.
+ * Tredicesima e quattordicesima si confrontano solo con le entrate della sottocategoria
+ * "13-14esima" (accreditate nel mese del cedolino o in quello dopo); la busta ordinaria
+ * ignora invece quelle entrate.
  */
-export function compareNetWithSalary(record: Pick<PayrollRecord, 'year' | 'month' | 'netPay'>, operations: readonly Operation[]): SalaryMatch {
+export function compareNetWithSalary(record: Pick<PayrollRecord, 'year' | 'month' | 'netPay'> & Partial<Pick<PayrollRecord, 'type'>>, operations: readonly Operation[]): SalaryMatch {
   const empty: SalaryMatch = { status: 'unknown', operation: null, difference: null, candidates: [], from: null, to: null }
   const credit = salaryCreditMonth(record)
   if (!credit || record.netPay === null) return empty
-  const from = isoDay(credit.year, credit.month, 1)
+  const extra = isExtraMonthPayroll({ type: record.type ?? 'Normale' })
+  const from = extra ? isoDay(record.year!, record.month!, 1) : isoDay(credit.year, credit.month, 1)
   const to = isoDay(credit.year, credit.month, new Date(credit.year, credit.month, 0).getDate())
   const candidates = operations
     .filter(isSalaryOperation)
+    .filter((operation) => isExtraMonthSubcategory(operation.subcategory ?? '') === extra)
     .filter((operation) => operation.date.slice(0, 10) >= from && operation.date.slice(0, 10) <= to)
     .sort((a, b) => a.date.localeCompare(b.date))
   if (!candidates.length) return { ...empty, status: 'missing', from, to }

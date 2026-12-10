@@ -188,6 +188,17 @@ describe('net pay vs salary in the sheet', () => {
     expect(compareNetWithSalary({ year: 2027, month: 1, netPay: 1 }, operations)).toMatchObject({ status: 'missing', from: '2027-02-01', to: '2027-02-28' })
   })
 
+  it('matches 13th/14th month pay only with the 13-14esima subcategory', () => {
+    const extra = (date: string, amount: number): Operation => ({ ...income(date, amount), subcategory: '13-14esima' })
+    const ops = [...operations, extra('2026-12-15', 120000), extra('2026-07-10', 90000)]
+    // Tredicesima di dicembre accreditata a dicembre: trovata, la busta ordinaria la ignora.
+    expect(compareNetWithSalary({ year: 2026, month: 12, netPay: 120000, type: 'Tredicesima' }, ops)).toMatchObject({ status: 'match', from: '2026-12-01', to: '2027-01-31' })
+    expect(compareNetWithSalary({ year: 2026, month: 11, netPay: 120000 }, ops)).toMatchObject({ status: 'mismatch' })
+    expect(compareNetWithSalary({ year: 2026, month: 12, netPay: 168000, type: 'Tredicesima' }, ops).operation?.amount).toBe(120000)
+    expect(compareNetWithSalary({ year: 2026, month: 6, netPay: 90000, type: 'Quattordicesima' }, ops).status).toBe('match')
+    expect(compareNetWithSalary({ year: 2026, month: 5, netPay: 90000, type: 'Quattordicesima' }, ops).status).toBe('missing')
+  })
+
   it('ignores non-salary income and reports a missing salary', () => {
     expect(compareNetWithSalary({ year: 2026, month: 6, netPay: 100000 }, operations).status).toBe('missing')
     expect(compareNetWithSalary({ year: 2026, month: null, netPay: 100000 }, operations).status).toBe('unknown')
