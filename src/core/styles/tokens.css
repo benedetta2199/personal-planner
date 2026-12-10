@@ -1,85 +1,86 @@
 /* Design tokens — unico punto in cui sono definiti colori, spaziature e tipografia.
- * Stile: superfici bianche molto arrotondate su fondo grigio freddo,
- * colore principale blu neutro (azzurro polvere per le superfici accese,
- * blu ardesia scuro per testo e azioni principali). */
+ * Stile: superfici bianche molto arrotondate su fondo grigio caldo.
+ * Palette: teal #299D8F · salvia #8AB07C · senape #E7C66B · pesca #F3A361 · corallo #E66D50.
+ * Il teal è il colore principale (tinta chiara per le superfici accese,
+ * teal profondo per testo e azioni principali). */
 :root {
   color-scheme: light;
   --font-sans: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Consolas, monospace;
 
-  --brand: #c9daee;
-  --brand-strong: #b3cbe6;
-  --brand-soft: #eaf1f9;
-  --brand-tile: #dae6f4;
-  --on-brand: #16304d;
-  --ink: #22405f;
-  --ink-hover: #2c5178;
-  --orange: #f26b3a;
+  --brand: #c2e4df;
+  --brand-strong: #a3d5ce;
+  --brand-soft: #e7f4f2;
+  --brand-tile: #d4ece8;
+  --on-brand: #113f3a;
+  --ink: #1b5c55;
+  --ink-hover: #237068;
+  --orange: #e66d50;
 
-  --page: #eceef1;
+  --page: #efeee9;
   --surface: #ffffff;
-  --surface-2: #f4f6f9;
+  --surface-2: #f6f5f1;
   --surface-chart: #ffffff;
-  --border: #e3e7ec;
-  --border-strong: #cfd6df;
+  --border: #e6e4dd;
+  --border-strong: #d3d0c6;
 
-  --text-primary: #121821;
-  --text-secondary: #485263;
-  --text-muted: #838c99;
-  --grid: #edf0f4;
-  --axis: #cfd6df;
+  --text-primary: #172220;
+  --text-secondary: #46524f;
+  --text-muted: #848d8a;
+  --grid: #efeee9;
+  --axis: #d3d0c6;
 
-  --accent: #2f5d8c;
+  --accent: #237f74;
   --accent-strong: var(--ink);
   --accent-soft: var(--brand-soft);
   --on-accent: var(--brand);
 
   /* Saldi: verde = crescita (entrate > uscite), rosso = perdita (uscite > entrate). */
-  --positive: #2b8a36;
-  --positive-strong: #1f6b2b;
-  --negative: #c0322c;
-  --positive-soft: #e6f6e3;
-  --negative-soft: #fbe7e5;
+  --positive: #4f7f42;
+  --positive-strong: #3b6331;
+  --negative: #c4472b;
+  --positive-soft: #eaf2e5;
+  --negative-soft: #fbe8e3;
 
-  --status-good: #57c25a;
-  --status-warning: #b87800;
-  --status-serious: #c25f43;
-  --status-critical: #e0483e;
-  --warning-soft: #fff6e3;
+  --status-good: #8ab07c;
+  --status-warning: #9e7612;
+  --status-serious: #f3a361;
+  --status-critical: #e66d50;
+  --warning-soft: #fbf3db;
   --critical-soft: var(--negative-soft);
   --good-soft: var(--positive-soft);
 
   /* Palette categoriale: mantiene riconoscibili le serie dei grafici. */
-  /* Validata (scripts/validate_palette.js): banda L, croma, CVD adiacenti. */
-  --series-1: #6aae2a;
-  --series-2: #1d7a52;
-  --series-3: #7b61ff;
-  --series-4: #f26b3a;
-  --series-5: #1f9fb0;
-  --series-6: #d4920f;
-  --series-7: #e0457b;
-  --series-8: #3d7bf2;
-  --series-other: #a3a8a0;
+  /* Prime cinque tinte = palette; le altre sono sue varianti più scure. */
+  --series-1: #299d8f;
+  --series-2: #8ab07c;
+  --series-3: #f3a361;
+  --series-4: #e66d50;
+  --series-5: #1b5c55;
+  --series-6: #e7c66b;
+  --series-7: #a8543c;
+  --series-8: #5a8050;
+  --series-other: #b0ada4;
 
-  /* Scala divergente della correlazione: blu (−1) ↔ grigio neutro (0) ↔ rosso (+1).
+  /* Scala divergente della correlazione: teal (−1) ↔ grigio neutro (0) ↔ corallo (+1).
      Poli chiari quanto basta perché il testo scuro resti leggibile in ogni cella. */
-  --corr-negative: #4a90e2;
-  --corr-mid: #f0efec;
-  --corr-positive: #e8605c;
+  --corr-negative: #299d8f;
+  --corr-mid: #f1efea;
+  --corr-positive: #e66d50;
 
   /* Ruoli finanziari → slot della palette (il colore segue l'entità). */
-  /* Validati come set (CVD ok): entrate verdi, uscite nei toni del rosso. */
-  --flow-income: #5fb84a;
-  --flow-necessary: #c0322c;
-  --flow-additional: #ef8a2f;
-  --flow-investment: #7b61ff;
+  /* Entrate salvia, uscite corallo/pesca, investimenti teal. */
+  --flow-income: #8ab07c;
+  --flow-necessary: #e66d50;
+  --flow-additional: #f3a361;
+  --flow-investment: #299d8f;
   --flow-transfer: var(--series-other);
 
   --radius-sm: 12px;
   --radius: 18px;
   --radius-lg: 26px;
-  --shadow: 0 1px 2px rgba(18, 24, 33, 0.03);
-  --shadow-pop: 0 18px 48px rgba(18, 24, 33, 0.18);
+  --shadow: 0 1px 2px rgba(23, 34, 32, 0.03);
+  --shadow-pop: 0 18px 48px rgba(23, 34, 32, 0.18);
 
   --space-1: 4px;
   --space-2: 8px;

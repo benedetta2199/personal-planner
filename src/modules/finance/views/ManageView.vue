@@ -524,7 +524,7 @@ L'operazione non si può annullare.`,
 .acc__default { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--warning-soft); color: var(--status-warning); font-size: 0.72rem; font-weight: 600; vertical-align: middle; }
 .acc__star { width: 32px; height: 32px; border: 0; border-radius: 999px; background: none; font-size: 1.1rem; color: var(--text-muted); cursor: pointer; }
 .acc__star:hover { background: var(--surface-2); color: var(--status-warning); }
-.acc__star.on { color: #e0a100; }
+.acc__star.on { color: #d9ad3c; }
 .cat__colorbtn { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); cursor: pointer; }
 .cat__colorbtn span { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .cat__colorbtn:hover, .cat__colorbtn[data-state='open'] { border-color: var(--ink); }
@@ -532,7 +532,7 @@ L'operazione non si può annullare.`,
 @keyframes cat-new { 0%, 40% { background: var(--brand-soft); } 100% { background: transparent; } }
 
 .composer { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-bottom: 12px; border-radius: 18px; background: var(--surface-2); border: 1px solid transparent; transition: border-color 0.15s ease; }
-.composer:focus-within { border-color: var(--border-strong); background: var(--surface); box-shadow: 0 4px 18px rgba(18, 24, 33, 0.06); }
+.composer:focus-within { border-color: var(--border-strong); background: var(--surface); box-shadow: 0 4px 18px rgba(23, 34, 32, 0.06); }
 .composer--dup { border-color: var(--status-warning); }
 .composer__main { display: flex; align-items: center; gap: 12px; }
 .composer__name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

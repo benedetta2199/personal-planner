@@ -236,10 +236,10 @@ function onSaved(op: Operation | null) {
   display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 24px 0 18px;
   border: 0; border-radius: 999px; background: var(--ink); color: var(--brand);
   font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
-  box-shadow: 0 6px 18px rgba(34, 64, 95, 0.28);
+  box-shadow: 0 6px 18px rgba(27, 92, 85, 0.28);
   transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
-.mv__add:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 10px 24px rgba(34, 64, 95, 0.32); }
+.mv__add:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 10px 24px rgba(27, 92, 85, 0.32); }
 .mv__add:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .mv__top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 /* Le due card si dividono in parti uguali l'altezza della colonna (pari a quella degli investimenti). */
@@ -275,11 +275,11 @@ function onSaved(op: Operation | null) {
 .savings__row { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .savings__value { font-size: clamp(2rem, 3.4vw, 2.8rem); }
 .savings--pos .savings__value { color: var(--positive-strong); }
-.savings--neg { background: var(--negative-soft); color: #5c1410; }
-.savings--neg .savings__deco { fill: #f6cdc8; }
+.savings--neg { background: var(--negative-soft); color: #5e2112; }
+.savings--neg .savings__deco { fill: #f6cfc4; }
 .savings--neg .savings__tag { background: var(--negative); color: #fff; }
 .savings--neg .savings__value { color: var(--negative); }
-.savings--neg .savings__tile { background: #f8d9d5; }
+.savings--neg .savings__tile { background: #f8dbd3; }
 .savings--neg .pill--white { color: var(--negative); }
 .savings__tiles { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; padding-top: 12px; }
 .savings__tile { display: flex; flex-direction: column; gap: 2px; background: var(--brand-tile); border-radius: 16px; padding: 12px 14px; }

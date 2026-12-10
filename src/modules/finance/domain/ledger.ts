@@ -35,7 +35,7 @@ export interface CategoryConfig {
   icon?: string
 }
 
-export const CARD_THEMES = ['forest', 'lime', 'graphite', 'coral', 'red', 'ocean', 'violet', 'sand'] as const
+export const CARD_THEMES = ['forest', 'green', 'lime', 'orange', 'coral', 'red', 'violet', 'ocean', 'graphite',] as const
 export type CardTheme = (typeof CARD_THEMES)[number]
 
 export interface AccountConfig {
@@ -197,33 +197,33 @@ export const PRESET_VERSION = 1
 type PresetRow = [name: string, color: string, subs: string[], extra?: { aliases?: string[]; type?: ExpenseType }]
 
 const EXPENSE_PRESET: PresetRow[] = [
-  ['Divertimenti', '#e0457b', ['Cibo', 'Esperienze', 'Bevute'], { aliases: ['Divertimento'], type: 'additional' }],
-  ['Trasporti', '#1f9fb0', ['Carburante', 'Mezzi pubblici', 'Parcheggio', 'Autostrada', 'Manutenzione'], { type: 'necessary' }],
-  ['Viaggi', '#3d7bf2', ['Trasporti', 'Cibo', 'Alloggio', 'Souvenir', 'Musei', 'Esperienze', 'Altro'], { aliases: ['Viaggio'], type: 'additional' }],
-  ['Regali', '#f26b3a', ['Amici', 'Famiglia', 'Me', 'Altro'], { aliases: ['Regalo'], type: 'additional' }],
-  ['Spese personali', '#a0522d', ['Abbigliamento', 'Cura personale', 'Hobby', 'Sfizi'], { type: 'additional' }],
-  ['Salute', '#6aae2a', ['Visite mediche', 'Medicine'], { type: 'necessary' }],
-  ['Spese fisse', '#e0483e', ['Abbonamenti', 'Servizi'], { type: 'necessary' }],
-  ['Cibo', '#d4920f', ['Asporto', 'Spesa'], { type: 'necessary' }],
+  ['Divertimenti', '#e66d50', ['Cibo', 'Esperienze', 'Bevute'], { aliases: ['Divertimento'], type: 'additional' }],
+  ['Trasporti', '#3d7f8c', ['Carburante', 'Mezzi pubblici', 'Parcheggio', 'Autostrada', 'Manutenzione'], { type: 'necessary' }],
+  ['Viaggi', '#299d8f', ['Trasporti', 'Cibo', 'Alloggio', 'Souvenir', 'Musei', 'Esperienze', 'Altro'], { aliases: ['Viaggio'], type: 'additional' }],
+  ['Regali', '#f3a361', ['Amici', 'Famiglia', 'Me', 'Altro'], { aliases: ['Regalo'], type: 'additional' }],
+  ['Spese personali', '#a8543c', ['Abbigliamento', 'Cura personale', 'Hobby', 'Sfizi'], { type: 'additional' }],
+  ['Salute', '#8ab07c', ['Visite mediche', 'Medicine'], { type: 'necessary' }],
+  ['Spese fisse', '#1b5c55', ['Abbonamenti', 'Servizi'], { type: 'necessary' }],
+  ['Cibo', '#e7c66b', ['Asporto', 'Spesa'], { type: 'necessary' }],
   [
     'Investimenti',
-    '#7b61ff',
+    '#5a8050',
     [
       'XEON Euro Overnight', 'Physical Gold USD', 'MSCI World', 'MSCI EM IMI', 'MSCI EMI Enhanced', 'S&P 500 InfoTech', 'Ai & Bigdata',
       'MSCI Semiconduttori', 'Bitcoin', 'Eurozone Gov Bond', 'Euro Gov Bond 10-15y', 'Clean energy', 'Uranium & nuclear',
     ],
     { aliases: ['Investimenti ETF'], type: 'investment' },
   ],
-  ['Altro', '#0aa3a8', [], { type: 'additional' }],
+  ['Altro', '#b8902a', [], { type: 'additional' }],
 ]
 
 const INCOME_PRESET: PresetRow[] = [
-  ['Stipendio', '#6aae2a', ['Saltuario', '13-14esima']],
-  ['Bonus', '#d4920f', []],
-  ['Regalo', '#f26b3a', [], { aliases: ['Regali'] }],
-  ['Rimborso', '#1f9fb0', [], { aliases: ['Rimborsi'] }],
-  ['Investimenti', '#7b61ff', ['Interessi', 'Vendite'], { aliases: ['Investimenti ETF', 'Interessi', 'Rendita'] }],
-  ['Altro', '#0aa3a8', []],
+  ['Stipendio', '#8ab07c', ['Saltuario', '13-14esima']],
+  ['Bonus', '#e7c66b', []],
+  ['Regalo', '#f3a361', [], { aliases: ['Regali'] }],
+  ['Rimborso', '#3d7f8c', [], { aliases: ['Rimborsi'] }],
+  ['Investimenti', '#299d8f', ['Interessi', 'Vendite'], { aliases: ['Investimenti ETF', 'Interessi', 'Rendita'] }],
+  ['Altro', '#b8902a', []],
 ]
 
 export function presetCategories(): CategoryConfig[] {
@@ -262,8 +262,8 @@ export function applyPreset(state: LedgerState): boolean {
 
 /** Palette validata (12 tinte, ordine fisso): ogni categoria riceve la prima libera. */
 export const CATEGORY_COLORS = [
-  '#e0483e', '#1f9fb0', '#d4920f', '#7b61ff', '#6aae2a', '#e0457b',
-  '#3d7bf2', '#1d7a52', '#f26b3a', '#9c4fd6', '#a0522d', '#0aa3a8',
+  '#e66d50', '#299d8f', '#e7c66b', '#8ab07c', '#f3a361', '#1b5c55',
+  '#a8543c', '#5a8050', '#b8902a', '#6cc3b7', '#c98a5a', '#3d7f8c',
 ]
 
 /** Primo colore della palette non ancora usato da altre categorie dello stesso tipo. */
@@ -271,7 +271,7 @@ export function pickCategoryColor(categories: Pick<CategoryConfig, 'color' | 'ki
   const used = new Set(categories.filter((c) => c.kind === kind).map((c) => c.color.toLowerCase()))
   return CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[categories.filter((c) => c.kind === kind).length % CATEGORY_COLORS.length]
 }
-export const OTHER_COLOR = '#a3a8a0'
+export const OTHER_COLOR = '#b0ada4'
 
 export function uid(): string {
   try {

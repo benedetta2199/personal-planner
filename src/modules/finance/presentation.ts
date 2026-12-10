@@ -30,14 +30,16 @@ export function accountSwatch(accounts: Account[], name: string): string {
 // ---------------------------------------------------------------------------
 
 export const CARD_THEME_META: Record<CardTheme, { label: string; bg: string; fg: string; dim: string }> = {
-  forest: { label: 'Bosco', bg: 'linear-gradient(135deg, #1b3510 0%, #2f5c1b 100%)', fg: '#d9f5ae', dim: 'rgba(217, 245, 174, 0.62)' },
-  lime: { label: 'Lime', bg: 'linear-gradient(135deg, #c9f283 0%, #a2dc4f 100%)', fg: '#1b3510', dim: 'rgba(27, 53, 16, 0.6)' },
+  forest: { label: 'Bosco', bg: 'linear-gradient(135deg, #2f4a29 0%, #5a8050 100%)', fg: '#e3eedc', dim: 'rgba(227, 238, 220, 0.65)' },
+  lime: { label: 'Lime', bg: 'linear-gradient(135deg, #c3d8b8 0%, #8ab07c 100%)', fg: '#22361d', dim: 'rgba(34, 54, 29, 0.6)' },
   graphite: { label: 'Grafite', bg: 'linear-gradient(135deg, #17191a 0%, #3a3e40 100%)', fg: '#f4f5f1', dim: 'rgba(244, 245, 241, 0.58)' },
-  coral: { label: 'Corallo', bg: 'linear-gradient(135deg, #f26b3a 0%, #f59a5f 100%)', fg: '#fff8f3', dim: 'rgba(255, 248, 243, 0.7)' },
-  red: { label: 'Rosso', bg: 'linear-gradient(135deg, #c9392f 0%, #97080f 100%)', fg: '#eef5ff', dim: 'rgba(238, 245, 255, 0.65)' },
-  ocean: { label: 'Oceano', bg: 'linear-gradient(135deg, #123f7a 0%, #2f73c9 100%)', fg: '#eef5ff', dim: 'rgba(238, 245, 255, 0.65)' },
-  violet: { label: 'Viola', bg: 'linear-gradient(135deg, #4d2a8f 0%, #dd8664 100%)', fg: '#f3f0ff', dim: 'rgba(243, 240, 255, 0.65)' },
-  sand: { label: 'Sabbia', bg: 'linear-gradient(135deg, #e8e1d2 0%, #f6f2e8 100%)', fg: '#2b2a24', dim: 'rgba(43, 42, 36, 0.55)' },
+  coral: { label: 'Corallo', bg: 'linear-gradient(135deg, #e66d50 0%, #f3a361 100%)', fg: '#fff8f3', dim: 'rgba(255, 248, 243, 0.7)' },
+  red: { label: 'Rosso', bg: 'linear-gradient(135deg, #c4472b 0%, #7e2a18 100%)', fg: '#fff1ec', dim: 'rgba(255, 241, 236, 0.65)' },
+  ocean: { label: 'Oceano', bg: 'linear-gradient(135deg, #155b70 0%, #187f91 55%, #2699a0 100%)',
+  fg: '#edf7f6', dim: 'rgba(237, 247, 246, 0.65)'},
+  green: { label: 'Muschio', bg: 'linear-gradient(135deg, #1b5c55 0%, #299d8f 100%)', fg: '#e7f4f2', dim: 'rgba(231, 244, 242, 0.65)' },
+  orange: { label: 'Alba', bg: 'linear-gradient(135deg, #e7c66b 0%, #e66d50 100%)', fg: '#3a1a10', dim: 'rgba(58, 26, 16, 0.6)' },
+  violet: { label: 'Tramonto', bg: 'linear-gradient(135deg, #ed6b83 0%, #8b358a 100%)', fg: '#451b32', dim: 'rgba(69, 27, 50, 0.6)' },
 }
 
 /** Mescola un colore esadecimale verso il bianco (amount > 0) o il nero (amount < 0). */
