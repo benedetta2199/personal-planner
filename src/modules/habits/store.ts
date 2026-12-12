@@ -1,20 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
-import { persistedState, uid } from '@/core/utils/persisted'
+import { uid } from '@/core/utils/persisted'
+import { syncedState } from '@/core/db/tableSync'
 import { todayDay, type IsoDay } from '@/core/utils/dates'
 import type { Habit } from './domain'
-
-interface HabitsData {
-  version: 1
-  habits: Habit[]
-  /** Giorni in cui ogni abitudine è stata rispettata. */
-  log: Record<string, IsoDay[]>
-}
+import { habitsSync } from './sync'
 
 export type HabitDraft = Pick<Habit, 'name' | 'emoji' | 'color' | 'weekdays' | 'frequency' | 'target'>
 
 export const useHabitsStore = defineStore('habits', () => {
-  const { state, saveFailed } = persistedState<HabitsData>('gp.habits.v1', () => ({ version: 1, habits: [], log: {} }))
+  /** Salvate nel database (tabelle habits e habit_log), con una copia compressa nel browser. */
+  const { state, saveFailed } = syncedState(habitsSync)
 
   const habits = computed(() => state.value.habits.filter((h) => !h.archived))
   const archived = computed(() => state.value.habits.filter((h) => h.archived))

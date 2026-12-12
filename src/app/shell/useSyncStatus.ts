@@ -1,31 +1,33 @@
 import { computed } from 'vue'
-import { useCloudSync } from '../sync/cloudSync'
+import { saveNow, syncStatus } from '@/core/db/tableSync'
 
 export type SyncTone = 'ok' | 'busy' | 'error'
 
 /**
- * Stato del salvataggio di Agenda, Obiettivi, Abitudini e Diario, condiviso da barra laterale
- * e barra mobile: `chip` è la versione breve (null quando non c'è niente da dire), `line` la frase completa.
+ * Stato del salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario, condiviso da barra
+ * laterale e barra mobile: `chip` è la versione breve (null quando non c'è niente da dire), `line` la frase completa.
  */
 export function useSyncStatus() {
-  const cloud = useCloudSync()
+  const status = computed(() => syncStatus.value)
 
   const chip = computed<{ tone: SyncTone; text: string } | null>(() => {
-    const s = cloud.status
-    if (s.state === 'saving') return { tone: 'busy', text: 'Salvataggio sul foglio…' }
-    if (s.state === 'saved') return { tone: 'ok', text: 'Salvato sul foglio' }
-    if (s.state === 'idle') return null
-    return { tone: 'error', text: s.state === 'off' ? 'Foglio non collegato' : 'Non salvato sul foglio' }
+    const s = status.value
+    if (s.state === 'saving') return { tone: 'busy', text: 'Salvataggio…' }
+    if (s.state === 'saved') return s.pending ? { tone: 'busy', text: `${s.pending} modifiche in attesa` } : { tone: 'ok', text: 'Salvato' }
+    if (s.state === 'offline') return { tone: 'error', text: s.pending ? `Offline · ${s.pending} in attesa` : 'Offline' }
+    if (s.state === 'error') return { tone: 'error', text: 'Non salvato' }
+    if (s.state === 'off') return { tone: 'error', text: 'Database non collegato' }
+    return null
   })
 
   const line = computed(() => {
-    const s = cloud.status
+    const s = status.value
     const at = s.at ? new Date(s.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : null
-    if (s.state === 'saving') return 'Salvataggio sul foglio in corso…'
-    if (s.state === 'saved') return `Salvato sul foglio Google${at ? ` alle ${at}` : ''}`
-    if (s.state === 'idle') return 'Salvataggio automatico sul foglio Google'
-    return s.message ?? (s.state === 'off' ? 'Foglio non collegato' : 'Non salvato sul foglio')
+    if (s.state === 'saving') return 'Salvataggio nel database in corso…'
+    if (s.state === 'saved' && !s.pending) return `Tutto salvato nel database${at ? ` alle ${at}` : ''}`
+    if (s.state === 'idle') return 'Salvataggio automatico nel database'
+    return s.message ?? (s.pending ? `${s.pending} modifiche in attesa di salvataggio` : 'Salvataggio automatico nel database')
   })
 
-  return { cloud, chip, line }
+  return { status, chip, line, saveNow }
 }

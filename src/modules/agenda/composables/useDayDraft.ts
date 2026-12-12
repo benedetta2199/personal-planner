@@ -55,7 +55,7 @@ export function useDayDraft(date: Ref<IsoDay>) {
     load(d)
   })
 
-  // Pagina aggiornata altrove (es. arrivata dal foglio Google) senza modifiche in corso qui.
+  // Pagina aggiornata altrove (es. arrivata dal database da un altro dispositivo) senza modifiche in corso qui.
   watch(
     () => store.get(date.value)?.updatedAt,
     (u) => {

@@ -9,16 +9,16 @@ installabile su telefono e computer (PWA), pubblicata su Vercel con il piano gra
 browser (Vue 3 + Pinia, PWA)
   │
   ├── /api/*  → funzioni Vercel in api/      → gestori in server/
-  │                                             ├── Google Sheets e Drive (ponte Apps Script)
+  │                                             ├── Google Sheets e Drive (finanze, buste paga)
   │                                             └── login: token dell'app → sessione Supabase
   │
-  └── Supabase (Postgres, Row Level Security)   ← migrazione in corso, vedi sotto
+  └── Supabase (Postgres, Row Level Security)   ← agenda, obiettivi, abitudini, diario (finanze: in corso)
 ```
 
 | Cartella | Contenuto |
 |---|---|
-| `src/app/` | struttura dell'app: router, login, navigazione (`shell/`), sincronizzazione del planner |
-| `src/core/` | componenti UI (`ui/`), stili e token di design, utilità, client del database (`db/`) |
+| `src/app/` | struttura dell'app: router, login, navigazione (`shell/`), avvio della sincronizzazione (`sync/`) |
+| `src/core/` | componenti UI (`ui/`), stili e token di design, utilità, database (`db/`: client e motore di sincronizzazione) |
 | `src/modules/<modulo>/` | un modulo per cartella: `domain/` (logica pura e testata), `data/`, `store/`, `components/`, `views/` |
 | `api/` | funzioni serverless di Vercel, una per file: solo l'aggancio al gestore in `server/` |
 | `server/` | gestori delle API indipendenti dal runtime (`vercel.ts` li adatta), con i loro test |
@@ -65,12 +65,23 @@ GitHub esegue lint, test e build a ogni push su `main` (`.github/workflows/ci.ym
   Se un giorno si passa alla CLI, prima segnare come applicati quelli già eseguiti:
   `npx supabase migration repair --status applied <versione>…`.
 
+### Sincronizzazione
+
+`src/core/db/tableSync.ts` collega lo stato di un modulo (store Pinia) alle sue tabelle. Ogni modulo
+dichiara come lo stato diventa righe e viceversa (es. `src/modules/habits/sync.ts`); gli store
+continuano a modificare lo stato come sempre. A ogni modifica partono solo le righe cambiate; senza
+rete restano in coda sul dispositivo. Rileggendo vince il database, riga per riga, tranne le modifiche
+ancora in coda. Nel browser resta una copia compressa per aprire l'app subito e senza rete.
+
 ### Migrazione da Google Sheets a Supabase
 
 Si procede un modulo alla volta. Quando un modulo passa al database, si elimina la sua parte sui
 fogli Google.
 
-1. Abitudini, Obiettivi, Agenda, Diario (oggi nella scheda nascosta `_planner_moduli`)
+1. ✅ Abitudini, Obiettivi, Agenda, Diario. Al primo avvio della nuova versione l'app copia nel
+   database i dati della scheda nascosta `_planner_moduli` (letta una volta sola da
+   `/api/planner/legacy`), più le modifiche locali mai arrivate al foglio. Le schede leggibili del
+   foglio del planner (Scadenze, Obiettivi, Diario…) non vengono più aggiornate.
 2. Finanze: conti, categorie, operazioni, investimenti; poi via la pagina «Importazione»
 3. Buste paga: salvate prima nel database e poi copiate su Drive (PDF e foglio `busta_paga_<anno>`)
 

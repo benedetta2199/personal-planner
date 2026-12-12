@@ -1,23 +1,18 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
-import { persistedState, uid } from '@/core/utils/persisted'
+import { uid } from '@/core/utils/persisted'
+import { syncedState } from '@/core/db/tableSync'
+import { agendaSync } from './agendaSync'
 import { addDaysTo, todayDay, type IsoDay } from '@/core/utils/dates'
 import { kindOf, nextDue, occurrencesOf, type Commitment, type CommitmentKind, type Completion, type Occurrence } from '../domain/recurrence'
 import { buildIcs } from '../domain/ics'
 import type { CommitmentTemplate } from '../domain/catalog'
 
-interface AgendaData {
-  version: 1
-  commitments: Commitment[]
-  completions: Completion[]
-}
-
 export type CommitmentDraft = Omit<Commitment, 'id' | 'createdAt'>
 
-const empty = (): AgendaData => ({ version: 1, commitments: [], completions: [] })
-
 export const useAgendaStore = defineStore('agenda', () => {
-  const { state, saveFailed } = persistedState<AgendaData>('gp.agenda.v1', empty)
+  /** Salvata nel database (tabelle commitments e commitment_completions), con una copia compressa nel browser. */
+  const { state, saveFailed } = syncedState(agendaSync)
 
   /** Data di oggi, aggiornata quando la scheda torna visibile (es. il giorno dopo). */
   const today = ref(todayDay())

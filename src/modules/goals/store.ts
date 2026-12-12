@@ -1,18 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
-import { persistedState, uid } from '@/core/utils/persisted'
+import { uid } from '@/core/utils/persisted'
+import { syncedState } from '@/core/db/tableSync'
 import type { IsoDay } from '@/core/utils/dates'
 import type { Goal, GoalStatus, Milestone } from './domain'
-
-interface GoalsData {
-  version: 1
-  goals: Goal[]
-}
+import { goalsSync } from './sync'
 
 export type GoalDraft = Pick<Goal, 'title' | 'area' | 'why' | 'description' | 'link' | 'targetDate' | 'manualProgress'> & { milestones: Omit<Milestone, 'id'>[] | Milestone[] }
 
 export const useGoalsStore = defineStore('goals', () => {
-  const { state, saveFailed } = persistedState<GoalsData>('gp.goals.v1', () => ({ version: 1, goals: [] }))
+  /** Salvati nel database (tabelle goals e goal_milestones), con una copia compressa nel browser. */
+  const { state, saveFailed } = syncedState(goalsSync)
   const goals = computed(() => state.value.goals)
   const byId = (id: string) => state.value.goals.find((g) => g.id === id)
 

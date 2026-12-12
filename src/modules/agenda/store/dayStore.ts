@@ -1,46 +1,18 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
-import { persistedState } from '@/core/utils/persisted'
+import { syncedState } from '@/core/db/tableSync'
+import { daySync } from './daySync'
+export type { DayData } from './daySync'
 import type { IsoDay } from '@/core/utils/dates'
-import {
-  blankEntry,
-  compactEntry,
-  defaultCategories,
-  FALLBACK_EMOJI,
-  findCategory,
-  isEmptyEntry,
-  normalizeCatalog,
-  normalizeEntry,
-  type Category,
-  type CategoryCatalog,
-  type CategorySection,
-  type DayEntry,
-} from '../domain/daylog'
-
-export interface DayData {
-  version: 1
-  entries: Record<IsoDay, DayEntry>
-  /** Categorie (nome + icona) di allenamento, brain, cura di sé e solidarietà. */
-  categories: CategoryCatalog
-}
-
-/** Pagine complete (anche quelle del vecchio Diario, senza i campi del benessere) e catalogo delle categorie. */
-export function normalizeDayData(raw: { entries?: unknown; categories?: unknown }): DayData {
-  const entries: Record<IsoDay, DayEntry> = {}
-  if (raw.entries && typeof raw.entries === 'object') {
-    for (const [date, e] of Object.entries(raw.entries as Record<string, unknown>)) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && e && typeof e === 'object') entries[date] = normalizeEntry({ ...(e as object), date })
-    }
-  }
-  return { version: 1, entries, categories: normalizeCatalog(raw.categories, Object.values(entries)) }
-}
+import { blankEntry, compactEntry, FALLBACK_EMOJI, findCategory, isEmptyEntry, type Category, type CategorySection, type DayEntry } from '../domain/daylog'
 
 /**
  * Pagine del giorno dell'agenda: diario e parametri del benessere.
- * Stessa chiave (e stesso modulo sul foglio Google) del vecchio Diario: le pagine già scritte restano.
+ * Salvate nel database; al primo avvio si importano le pagine scritte con le versioni precedenti.
  */
 export const useDayStore = defineStore('journal', () => {
-  const { state, saveFailed } = persistedState<DayData>('gp.journal.v1', () => ({ version: 1, entries: {}, categories: defaultCategories() }), normalizeDayData)
+  /** Salvate nel database (tabella day_entries, categorie in user_settings), con una copia compressa nel browser. */
+  const { state, saveFailed } = syncedState(daySync)
 
   const entries = computed(() => Object.values(state.value.entries).sort((a, b) => b.date.localeCompare(a.date)))
   const get = (d: IsoDay): DayEntry | null => state.value.entries[d] ?? null

@@ -12,8 +12,9 @@ import { readJson, writeJson } from '@/core/utils/storage'
 import AppSidebar from './shell/AppSidebar.vue'
 import AppTabBar from './shell/AppTabBar.vue'
 import AppUpdate from './shell/AppUpdate.vue'
-import { useLogout } from './shell/useLogout'
-import { useCloudSync } from './sync/cloudSync'
+import { useSyncStatus } from './shell/useSyncStatus'
+import { startDbSync } from './sync/dbSync'
+import { refresh } from '@/core/db/tableSync'
 import { useAuthStore } from './auth/authStore'
 
 /** Barriera d'errore globale: un errore in una vista non blocca l'intera app. */
@@ -25,25 +26,24 @@ onErrorCaptured((err) => {
 })
 const reload = () => window.location.reload()
 
-/** Salvataggio sul foglio Google di Agenda, Obiettivi, Abitudini e Diario. */
-const cloud = useCloudSync()
+/** Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario. */
+const { status, saveNow } = useSyncStatus()
 const auth = useAuthStore()
 const route = useRoute()
-const logout = useLogout()
 /**
- * Il salvataggio parte solo dopo il login; a ogni nuovo accesso si riprova subito.
- * Sui dispositivi già collegati si apre anche la sessione del database, senza rifare il login.
+ * La sincronizzazione parte solo dopo il login (la sessione del database arriva con il token);
+ * a ogni nuovo accesso si rilegge e si invia ciò che è in coda.
  */
 watch(
   () => auth.isAuthenticated,
   (on) => {
-    if (!on) return
-    cloud.start()
-    cloud.retry()
-    void auth.ensureDbSession()
+    if (on) startDbSync()
   },
   { immediate: true },
 )
+async function retryDb() {
+  if (await auth.ensureDbSession()) await refresh()
+}
 
 /** Barra laterale ridotta alle sole icone (scelta ricordata su questo dispositivo). */
 const SIDE_KEY = 'gp.sidebar.collapsed'
@@ -52,8 +52,8 @@ watch(collapsed, (v) => writeJson(SIDE_KEY, v))
 
 /** Pagine pubbliche (login): senza navigazione. */
 const isPublic = computed(() => !!route.meta.public)
-/** L'avviso compare solo nelle pagine del planner: il Finanze ha già il suo. */
-const showCloudAlert = computed(() => auth.isAuthenticated && (cloud.status.state === 'error' || cloud.status.state === 'needs-token') && !route.path.startsWith('/finanze'))
+/** Modifiche rifiutate o non inviabili (senza rete basta l'indicatore). Il Finanze ha i suoi avvisi. */
+const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && status.value.state === 'error' && !route.path.startsWith('/finanze'))
 </script>
 
 <template>
@@ -67,15 +67,12 @@ const showCloudAlert = computed(() => auth.isAuthenticated && (cloud.status.stat
       </UiAlert>
       <template v-else>
         <UiAlert v-if="auth.isAuthenticated && auth.dbError" tone="warning" title="Database non collegato" class="shell__alert">
-          {{ auth.dbError }} Per ora i dati restano sui fogli Google come prima.
-          <template #actions><UiButton size="sm" icon="refresh" @click="auth.ensureDbSession()">Riprova</UiButton></template>
+          {{ auth.dbError }} Le modifiche restano su questo dispositivo finché il collegamento non torna.
+          <template #actions><UiButton size="sm" icon="refresh" @click="retryDb">Riprova</UiButton></template>
         </UiAlert>
-        <UiAlert v-if="showCloudAlert" tone="warning" title="Le modifiche non sono ancora sul foglio Google" class="shell__alert">
-          {{ cloud.status.message }} Restano salvate in questo browser e verranno inviate appena possibile.
-          <template #actions>
-            <UiButton v-if="cloud.status.state === 'needs-token'" size="sm" icon="lock" @click="logout">Accedi di nuovo</UiButton>
-            <UiButton v-else size="sm" icon="refresh" @click="cloud.retry()">Riprova</UiButton>
-          </template>
+        <UiAlert v-if="showSyncAlert" tone="warning" title="Modifiche non salvate nel database" class="shell__alert">
+          {{ status.message }} Restano su questo dispositivo e verranno inviate appena possibile.
+          <template #actions><UiButton size="sm" icon="refresh" @click="saveNow()">Riprova</UiButton></template>
         </UiAlert>
         <RouterView />
       </template>

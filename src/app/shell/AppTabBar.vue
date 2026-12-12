@@ -16,7 +16,7 @@ import { useLogout } from './useLogout'
 const route = useRoute()
 const router = useRouter()
 const agenda = useAgendaStore()
-const { cloud, chip, line } = useSyncStatus()
+const { status, chip, line, saveNow } = useSyncStatus()
 const logout = useLogout()
 
 /** Il primo modulo a sinistra di «Aggiungi», gli altri a destra. */
@@ -140,9 +140,9 @@ function logoutFromMenu() {
           <span class="tbm__dot" aria-hidden="true" />
           <span>{{ line }}</span>
         </div>
-        <button type="button" role="menuitem" class="tbm__item" :disabled="cloud.status.state === 'saving'" @click="cloud.retry()">
-          <UiIcon name="refresh" :size="18" :class="{ spin: cloud.status.state === 'saving' }" />
-          Salva ora sul foglio Google
+        <button type="button" role="menuitem" class="tbm__item" :disabled="status.state === 'saving'" @click="saveNow()">
+          <UiIcon name="refresh" :size="18" :class="{ spin: status.state === 'saving' }" />
+          Salva ora
         </button>
         <button type="button" role="menuitem" class="tbm__item" :disabled="!agenda.state.commitments.length" @click="downloadCalendar">
           <UiIcon name="download" :size="18" />

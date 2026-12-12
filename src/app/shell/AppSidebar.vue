@@ -17,7 +17,7 @@ const compact = computed(() => collapsed.value || narrow.value)
 
 const route = useRoute()
 const agenda = useAgendaStore()
-const { cloud, chip } = useSyncStatus()
+const { status, chip, saveNow } = useSyncStatus()
 const logout = useLogout()
 
 /**
@@ -113,7 +113,7 @@ const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue
         </div>
       </div>
     </nav>
-    <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="cloud.status.message ?? 'Agenda, Obiettivi, Abitudini e Diario'" @click="cloud.retry()">
+    <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="status.message ?? 'Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario'" @click="saveNow()">
       <span class="cloud__dot" aria-hidden="true" />
       <span class="cloud__text" role="status">{{ chip.text }}</span>
     </button>
