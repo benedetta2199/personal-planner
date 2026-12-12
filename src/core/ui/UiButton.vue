@@ -33,15 +33,19 @@ withDefaults(
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast),
+    transform 0.2s var(--ease-spring), box-shadow var(--dur) var(--ease-out);
 }
+.btn:active:not(:disabled) { transform: scale(0.95); transition-duration: 0.08s; }
+.btn :deep(svg) { transition: transform 0.25s var(--ease-spring); }
+.btn:hover:not(:disabled) :deep(svg) { transform: scale(1.1); }
 .btn--md { height: 40px; padding: 0 18px; }
 .btn--sm { height: 32px; padding: 0 12px; font-size: 0.85rem; }
 .btn--sm:not(:has(span)), .btn--md:not(:has(span)) { padding: 0; aspect-ratio: 1; }
 .btn--primary { background: var(--ink); color: var(--brand); }
-.btn--primary:hover:not(:disabled) { background: var(--ink-hover); }
+.btn--primary:hover:not(:disabled) { background: var(--ink-hover); box-shadow: 0 6px 16px color-mix(in srgb, var(--ink) 28%, transparent); }
 .btn--brand { background: var(--brand); color: var(--on-brand); font-weight: 600; }
-.btn--brand:hover:not(:disabled) { background: var(--brand-strong); }
+.btn--brand:hover:not(:disabled) { background: var(--brand-strong); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent); }
 .btn--secondary { background: var(--surface); border-color: var(--border-strong); }
 .btn--secondary:hover:not(:disabled) { background: var(--surface-2); }
 .btn--ghost { background: transparent; color: var(--text-secondary); }

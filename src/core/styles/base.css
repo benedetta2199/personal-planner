@@ -121,3 +121,44 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 
 /* Pannelli a comparsa di Reka UI (calendario, colori, emoji): sempre sopra a campi e contenuti. */
 [data-reka-popper-content-wrapper] { z-index: 1000 !important; }
+
+/* ---------------------------------------------------------------------------
+ * Microanimazioni condivise
+ * ------------------------------------------------------------------------- */
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+@keyframes check-pop { 50% { transform: scale(1.18); } }
+
+/* Comparsa dei pannelli: quando si apre una vista le superfici salgono in sequenza.
+   `backwards` non lascia trasformazioni a fine animazione (niente effetti su position: fixed). */
+.panel { animation: rise-in var(--dur-slow) var(--ease-out) backwards; }
+.panel:nth-child(2) { animation-delay: 40ms; }
+.panel:nth-child(3) { animation-delay: 80ms; }
+.panel:nth-child(4) { animation-delay: 120ms; }
+.panel:nth-child(n + 5) { animation-delay: 160ms; }
+/* Riaprendo un pannello collassato il contenuto ricompare in dissolvenza. */
+.panel > :not(.panel__head, .panel__title) { animation: fade-in var(--dur) ease-out backwards; }
+
+/* Menu, calendari e selettori a comparsa (Reka UI e pannelli interni). */
+[data-reka-popper-content-wrapper] > [data-state='open'],
+.cb__pop, .ms__pop, .ds__pop {
+  transform-origin: var(--reka-popper-transform-origin, top center);
+  animation: pop-in 0.18s var(--ease-out);
+}
+
+/* Caselle di spunta: colore del tema e piccolo "pop" quando si spuntano. */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
+input[type='checkbox']:checked { animation: check-pop 0.28s var(--ease-spring); }
+
+.pill { transition: background var(--dur-fast) ease, color var(--dur-fast) ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

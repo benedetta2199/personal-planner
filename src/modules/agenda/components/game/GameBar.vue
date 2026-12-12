@@ -79,7 +79,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
 .gb__row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .gb__row strong { font-weight: 600; font-size: 0.92rem; }
 .gb__track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.gb__fill { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--series-6), var(--series-4)); transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.gb__fill { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--series-6), var(--series-4)); transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: left; animation: gb-grow 0.9s var(--ease-out) 0.1s backwards; }
+@keyframes gb-grow { from { transform: scaleX(0); } }
 .gb__chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .gb__chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); font-size: 0.85rem; white-space: nowrap; }
 .gb__chip b { font-weight: 600; }

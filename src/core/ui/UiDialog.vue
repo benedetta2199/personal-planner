@@ -65,7 +65,12 @@ function onClick(e: MouseEvent) {
   color: var(--text-primary);
   box-shadow: var(--shadow-pop);
 }
-.dlg::backdrop { background: rgba(19, 24, 17, 0.38); backdrop-filter: blur(2px); }
+.dlg::backdrop { background: rgba(23, 34, 32, 0.38); backdrop-filter: blur(3px); }
+.dlg[open] { animation: dlg-in 0.32s var(--ease-spring); }
+.dlg[open]::backdrop { animation: dlg-fade 0.22s ease-out; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+@keyframes dlg-fade { from { opacity: 0; } }
+@media (max-width: 600px) { @keyframes dlg-in { from { opacity: 0; transform: translateY(40px); } } }
 .dlg__box { display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
 .dlg__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 22px 8px; }
 .dlg__head h2 { font-size: 1.25rem; }

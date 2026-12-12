@@ -22,7 +22,11 @@ defineProps<{ title?: string; subtitle?: string; flush?: boolean }>()
   border-radius: var(--radius-lg);
   padding: 22px 24px 24px;
   min-width: 0;
+  animation: rise-in var(--dur-slow) var(--ease-out) backwards;
 }
+.card:nth-child(2) { animation-delay: 40ms; }
+.card:nth-child(3) { animation-delay: 80ms; }
+.card:nth-child(n + 4) { animation-delay: 120ms; }
 .card--flush { padding: 0; overflow: hidden; }
 .card--flush .card__head { padding: 18px 22px 14px; margin: 0; }
 .card__head {

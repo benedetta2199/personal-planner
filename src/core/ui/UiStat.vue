@@ -31,7 +31,13 @@ defineProps<{
   box-shadow: var(--shadow);
   min-width: 0;
   min-height: 112px;
+  animation: rise-in var(--dur-slow) var(--ease-out) backwards;
+  transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
+.stat:nth-child(2) { animation-delay: 50ms; }
+.stat:nth-child(3) { animation-delay: 100ms; }
+.stat:nth-child(n + 4) { animation-delay: 150ms; }
+.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(23, 34, 32, 0.07); }
 .stat--emphasis { background: var(--brand); color: var(--on-brand); }
 .stat--emphasis .stat__label, .stat--emphasis .stat__hint { color: var(--on-brand); }
 .stat--emphasis .stat__value.pos { color: var(--positive-strong); }

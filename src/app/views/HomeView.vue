@@ -543,9 +543,19 @@ const journalStreak = computed(() => {
   gap: var(--space-4);
   min-width: 0;
   box-shadow: var(--shadow);
-  transition: box-shadow 0.2s ease;
+  transition: box-shadow var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+  animation: rise-in var(--dur-slow) var(--ease-out) backwards;
 }
-.tile:hover { box-shadow: 0 10px 30px rgba(18, 24, 33, 0.06); }
+.tile:nth-child(2) { animation-delay: 50ms; }
+.tile:nth-child(3) { animation-delay: 100ms; }
+.tile:nth-child(4) { animation-delay: 150ms; }
+.tile:nth-child(5) { animation-delay: 200ms; }
+.tile:nth-child(n + 6) { animation-delay: 250ms; }
+.tile:hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgba(23, 34, 32, 0.08); }
+.tile__icon { transition: transform 0.35s var(--ease-spring); }
+.tile:hover .tile__icon { transform: rotate(-8deg) scale(1.08); }
+.tile__open :deep(svg) { transition: transform 0.25s var(--ease-spring); }
+.tile__open:hover :deep(svg) { transform: translateX(3px); }
 .tile__head { display: flex; align-items: center; gap: var(--space-3); }
 .tile__head h2 { flex: 1; font-size: 1.05rem; }
 .tile__icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--mod-soft); color: var(--mod); flex: none; }
@@ -575,7 +585,7 @@ const journalStreak = computed(() => {
 .flows dt { display: flex; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
 .flows dd { margin: 2px 0 0; font-size: 1.15rem; font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flowbar { display: flex; height: 12px; border-radius: 999px; background: var(--grid); overflow: hidden; gap: 2px; }
-.flowbar span { height: 100%; transition: width 0.4s ease; }
+.flowbar span { height: 100%; transition: width 0.6s var(--ease-out); transform-origin: left; animation: home-grow 0.9s var(--ease-out) 0.15s backwards; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; color: var(--text-muted); }
 .legend span { display: inline-flex; align-items: center; }
 
@@ -629,7 +639,8 @@ const journalStreak = computed(() => {
 .goal__pct { font-size: 0.82rem; color: var(--text-secondary); font-weight: 550; }
 .goal__next { font-size: 0.76rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar { height: 6px; border-radius: 999px; background: var(--grid); overflow: hidden; }
-.bar span { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
+.bar span { display: block; height: 100%; border-radius: inherit; transition: width 0.6s var(--ease-out); transform-origin: left; animation: home-grow 0.9s var(--ease-out) 0.15s backwards; }
+@keyframes home-grow { from { transform: scaleX(0); } }
 
 /* ---- Abitudini ---- */
 .habits { display: flex; align-items: center; gap: var(--space-5); }
@@ -637,7 +648,9 @@ const journalStreak = computed(() => {
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 8; }
 .ring__track { stroke: var(--grid); }
-.ring__fill { stroke: var(--mod); stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; }
+.ring__fill { stroke: var(--mod); stroke-linecap: round; transition: stroke-dashoffset 0.6s var(--ease-out); animation: home-ring 1s var(--ease-out) 0.2s backwards; }
+/* Il cerchio si riempie partendo da vuoto (offset = circonferenza, r = 34). */
+@keyframes home-ring { from { stroke-dashoffset: 213.63; } }
 .ring__label { position: absolute; inset: 0; display: grid; place-content: center; grid-auto-flow: column; align-items: baseline; }
 .ring__label strong { font-size: 1.5rem; font-weight: 550; }
 .ring__label span { font-size: 0.9rem; color: var(--text-muted); }
@@ -715,7 +728,8 @@ const journalStreak = computed(() => {
 .lvl__row strong { font-weight: 600; font-size: 0.95rem; }
 .bar--xp { height: 8px; }
 .bar--xp span { background: linear-gradient(90deg, var(--series-6), var(--series-4)); }
-.counters .is-hot strong { color: var(--series-4); }
+.counters .is-hot strong { color: var(--series-4); display: inline-block; animation: home-flame 2.4s ease-in-out infinite; transform-origin: bottom center; }
+@keyframes home-flame { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06) rotate(-2deg); } }
 .quests { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .quests li { display: flex; align-items: center; gap: 10px; font-size: 0.86rem; }
 .quests__check { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); flex: none; font-size: 0.85rem; }
