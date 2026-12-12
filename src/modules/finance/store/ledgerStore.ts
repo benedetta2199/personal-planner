@@ -1,34 +1,26 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
-import { readJson, writeJson } from '@/core/utils/storage'
+import { syncedState } from '@/core/db/tableSync'
+import { financeSync, normalizeLedger } from './financeDb'
 import {
-  appEntryId,
-  applyPreset,
   addDays,
   chargeDates,
   planEntryId,
-  dedupeCategoryColors,
   defaultLedger,
   pickCategoryColor,
   subKey,
-  isLedgerState,
   norm,
   seedCategories,
   uid,
   type AccountConfig,
   type CategoryConfig,
   type CategoryKind,
-  type CloudConfig,
   type ExpenseType,
   type InvestmentPlan,
   type PlanFrequency,
   type FinanceDataset,
   type InvestmentConfig,
-  type LedgerState,
   type Operation,
 } from '../domain'
-
-const KEY = 'gp.finance.ledger.v1'
 
 /** Confronto profondo indipendente dall'ordine delle chiavi; i campi undefined sono ignorati. */
 function stable(v: unknown): unknown {
@@ -69,31 +61,12 @@ export interface EntryPrefill {
 export class LedgerError extends Error {}
 
 /**
- * Configurazione di conti/categorie e voci manuali, salvate in questo browser.
- * Ogni modifica viene persistita subito in localStorage.
+ * Registro delle finanze: conti, categorie, movimenti, investimenti e piani di accumulo.
+ * Salvato nel database (vedi financeDb.ts), con una copia compressa nel browser; ogni modifica
+ * parte da sola, riga per riga.
  */
 export const useLedgerStore = defineStore('finance-ledger', () => {
-  const loaded = readJson<LedgerState>(KEY)
-  const state = ref<LedgerState>(isLedgerState(loaded) ? loaded : defaultLedger())
-  state.value.investments ??= {}
-  applyPreset(state.value)
-  dedupeCategoryColors(state.value.config.categories)
-  // Registri creati prima del salvataggio sul foglio: tutte le voci locali vanno caricate.
-  if (!state.value.outbox) state.value.outbox = Object.fromEntries(state.value.entries.map((e) => [e.id, 'upsert' as const]))
-  const saveFailed = ref(false)
-  watch(state, (s) => (saveFailed.value = !writeJson(KEY, s)), { deep: true })
-
-  // Ogni modifica a conti/categorie/investimenti aggiorna la data della configurazione.
-  let applyingRemote = false
-  watch(
-    () => [state.value.config, state.value.investments, state.value.plans],
-    () => {
-      if (!applyingRemote) state.value.updatedAt = new Date().toISOString()
-    },
-    { deep: true },
-  )
-
-  const outbox = () => (state.value.outbox ??= {})
+  const { state, saveFailed } = syncedState(financeSync)
 
   // ---- Voci ----------------------------------------------------------------
   function toOperation(d: EntryDraft, id: string, row: number): Operation {
@@ -139,79 +112,29 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     }
   }
 
-  /**
-   * Voce pronta da scrivere sul foglio al posto di una riga scritta a mano (vedi
-   * `financeStore.editOperation`): ottiene un ID dell'app e registra le categorie nuove.
-   */
-  function adoptDraft(d: EntryDraft): Operation {
-    validate(d)
-    if (d.kind !== 'transfer') ensureCategory(d.kind, d.category, d.subcategory, d.kind === 'expense' ? d.expenseType : undefined)
-    return toOperation(d, `m-${uid()}`, 0)
-  }
-
   function addEntry(d: EntryDraft, id = `m-${uid()}`): Operation {
     validate(d)
     const op = toOperation(d, id, state.value.entries.length + 1)
     state.value.entries.push(op)
-    outbox()[op.id] = 'upsert'
     if (d.kind !== 'transfer') ensureCategory(d.kind, d.category, d.subcategory, d.kind === 'expense' ? d.expenseType : undefined)
     return op
   }
 
+  /** Modifica un movimento (anche importato dal vecchio foglio): mantiene ID e provenienza. */
   function updateEntry(id: string, d: EntryDraft) {
     validate(d)
-    const key = appEntryId(id)
-    if (!key) throw new LedgerError('Voce non trovata: solo le voci inserite dall’app sono modificabili.')
-    const i = state.value.entries.findIndex((e) => e.id === key)
-    // Voce già salvata sul foglio: la copia locale ne prende il posto finché non è salvata.
-    if (i < 0) state.value.entries.push(toOperation(d, key, state.value.entries.length + 1))
-    else state.value.entries[i] = toOperation(d, key, state.value.entries[i].source.row)
-    outbox()[key] = 'upsert'
+    const i = state.value.entries.findIndex((e) => e.id === id)
+    if (i < 0) throw new LedgerError('Movimento non trovato.')
+    const prev = state.value.entries[i]
+    state.value.entries[i] = { ...toOperation(d, id, prev.source.row), extra: prev.extra, source: prev.source }
     if (d.kind !== 'transfer') ensureCategory(d.kind, d.category, d.subcategory, d.kind === 'expense' ? d.expenseType : undefined)
   }
 
   function removeEntry(id: string) {
-    const key = appEntryId(id) ?? id
-    state.value.entries = state.value.entries.filter((e) => e.id !== key)
-    if (appEntryId(key)) outbox()[key] = 'delete'
+    state.value.entries = state.value.entries.filter((e) => e.id !== id)
   }
-  /** Voce creata dall'app (in locale o già salvata sul foglio): modificabile. */
-  const isManual = (id: string) => appEntryId(id) !== null
-
-  // ---- Allineamento con il foglio Google -------------------------------------
-  const pendingCount = () => Object.keys(state.value.outbox ?? {}).length
-
-  /** Modifiche da inviare: voci da inserire/aggiornare e ID da eliminare. */
-  function pendingChanges() {
-    const box = { ...(state.value.outbox ?? {}) }
-    const byId = new Map(state.value.entries.map((e) => [e.id, e]))
-    const upserts = Object.entries(box).filter(([, a]) => a === 'upsert').map(([id]) => byId.get(id)).filter((e): e is Operation => !!e)
-    const deletes = Object.entries(box).filter(([, a]) => a === 'delete').map(([id]) => id)
-    return { box, upserts, deletes }
-  }
-
-  /** Dopo un invio riuscito: toglie dalla coda solo ciò che non è cambiato nel frattempo. */
-  function markSent(box: Record<string, 'upsert' | 'delete'>) {
-    const current = outbox()
-    for (const [id, action] of Object.entries(box)) if (current[id] === action) delete current[id]
-  }
-
-  /**
-   * Dopo aver riletto il foglio: le voci locali già salvate (non più in coda) vengono
-   * rimosse, perché ora arrivano dal foglio, che resta la fonte di verità.
-   */
-  function pruneSaved(sheetOps: Operation[]) {
-    const box = state.value.outbox ?? {}
-    const inSheet = new Set(sheetOps.map((o) => appEntryId(o.id)).filter(Boolean))
-    state.value.entries = state.value.entries.filter((e) => box[e.id] || !inSheet.has(e.id))
-    // Eliminazioni confermate: la riga non c'è più.
-    for (const [id, a] of Object.entries(box)) if (a === 'delete' && !inSheet.has(id)) delete box[id]
-  }
-
-  function cloudConfig(): CloudConfig {
-    const s = state.value
-    return { config: s.config, investments: s.investments ?? {}, plans: s.plans ?? [], removedPlans: s.removedPlans ?? [], preset: s.preset, seeded: s.seeded }
-  }
+  /** Movimento del registro (quindi modificabile); falso per i dati dimostrativi. */
+  const isManual = (id: string) => state.value.entries.some((e) => e.id === id)
 
   // ---- Piani di accumulo (PAC) --------------------------------------------------
   type PlanDraft = { key: string; amount: number; frequency: PlanFrequency; account: string; startDate: string }
@@ -255,8 +178,6 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
 
   function removePlan(id: string) {
     state.value.plans = (state.value.plans ?? []).filter((x) => x.id !== id)
-    const removed = (state.value.removedPlans ??= [])
-    if (!removed.includes(id)) removed.push(id)
   }
 
   /**
@@ -282,67 +203,6 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
       if (today > plan.generatedUntil) plan.generatedUntil = today
     }
     return created
-  }
-
-  /** Esegue modifiche arrivate dal foglio senza segnarle come modifiche locali. */
-  function withoutLocalChange(fn: () => void) {
-    applyingRemote = true
-    fn()
-    // Il watcher della configurazione è asincrono: si riattiva dopo il suo giro.
-    queueMicrotask(() => setTimeout(() => (applyingRemote = false)))
-  }
-
-  function applyCloudConfig(remote: CloudConfig, updatedAt: string) {
-    withoutLocalChange(() => {
-      const removed = new Set([...(remote.removedPlans ?? []), ...(state.value.removedPlans ?? [])])
-      state.value.config = remote.config
-      state.value.investments = remote.investments ?? {}
-      state.value.plans = (remote.plans ?? []).filter((p) => !removed.has(p.id))
-      state.value.removedPlans = [...removed]
-      state.value.preset = remote.preset
-      state.value.seeded = remote.seeded
-      state.value.updatedAt = updatedAt
-      state.value.configSyncedAt = updatedAt
-    })
-  }
-
-  /**
-   * Modifiche sia locali sia sul foglio dall'ultimo allineamento: conti, categorie e investimenti
-   * seguono la versione più recente, mentre i PAC vengono uniti (nessun piano va perso; quelli
-   * eliminati su un dispositivo restano eliminati). Restituisce la nuova data da salvare sul foglio.
-   */
-  function mergeCloudConfig(remote: CloudConfig, remoteUpdatedAt: string): string {
-    const local = state.value
-    const localWins = !!local.updatedAt && local.updatedAt > remoteUpdatedAt
-    const removed = new Set([...(remote.removedPlans ?? []), ...(local.removedPlans ?? [])])
-    const merged = new Map<string, InvestmentPlan>()
-    for (const p of remote.plans ?? []) merged.set(p.id, p)
-    for (const p of local.plans ?? []) {
-      const other = merged.get(p.id)
-      if (!other) merged.set(p.id, p)
-      else {
-        const winner = localWins ? p : other
-        // Gli addebiti hanno ID stabili: si riparte dal giorno più avanzato già coperto.
-        merged.set(p.id, { ...winner, generatedUntil: p.generatedUntil > other.generatedUntil ? p.generatedUntil : other.generatedUntil })
-      }
-    }
-    const at = new Date().toISOString()
-    withoutLocalChange(() => {
-      if (!localWins) {
-        local.config = remote.config
-        local.investments = remote.investments ?? {}
-        local.preset = remote.preset
-        local.seeded = remote.seeded || local.seeded
-      }
-      local.plans = [...merged.values()].filter((p) => !removed.has(p.id))
-      local.removedPlans = [...removed]
-      local.updatedAt = at
-    })
-    return at
-  }
-
-  function markConfigSynced(updatedAt: string) {
-    state.value.configSyncedAt = updatedAt
   }
 
   // ---- Conti ---------------------------------------------------------------
@@ -386,6 +246,9 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
   }
 
   function removeAccount(id: string) {
+    const acc = state.value.config.accounts.find((a) => a.id === id)
+    const used = acc ? usage('account', acc.name) : 0
+    if (used) throw new LedgerError(`Il conto «${acc!.name}» è usato da ${used} ${used === 1 ? 'movimento' : 'movimenti'}: spostali su un altro conto prima di eliminarlo.`)
     state.value.config.accounts = state.value.config.accounts.filter((a) => a.id !== id)
     if (state.value.config.defaultAccountId === id) delete state.value.config.defaultAccountId
   }
@@ -464,6 +327,9 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
   }
 
   function removeCategory(id: string) {
+    const cat = state.value.config.categories.find((c) => c.id === id)
+    const used = cat ? state.value.entries.filter((e) => e.category === cat.name && kindOf(e) === cat.kind).length : 0
+    if (used) throw new LedgerError(`La categoria «${cat!.name}» è usata da ${used} ${used === 1 ? 'movimento' : 'movimenti'}: cambiane la categoria prima di eliminarla.`)
     state.value.config.categories = state.value.config.categories.filter((c) => c.id !== id)
   }
 
@@ -530,7 +396,7 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     }
   }
 
-  /** Quante voci manuali usano un conto o una categoria (per le conferme). */
+  /** Quanti movimenti usano un conto o una categoria (per le conferme). */
   function usage(kind: 'account' | 'category', name: string): number {
     return state.value.entries.filter((e) => (kind === 'account' ? e.account === name || (e.kind === 'transfer' && e.toAccount === name) : e.category === name)).length
   }
@@ -554,24 +420,26 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     } catch {
       throw new LedgerError('Il file non è un JSON valido.')
     }
-    if (!isLedgerState(parsed)) throw new LedgerError('Il file non è un backup del registro finanze.')
-    parsed.investments ??= {}
-    // Il backup ripristinato va salvato anche sul foglio.
-    parsed.outbox = { ...(parsed.outbox ?? {}), ...Object.fromEntries(parsed.entries.map((e) => [e.id, 'upsert' as const])) }
-    // Il ripristino deve prevalere sul foglio: si conserva l'ultimo allineamento noto.
-    parsed.configSyncedAt = state.value.configSyncedAt
-    state.value = parsed
-    state.value.updatedAt = new Date().toISOString()
+    const restored = normalizeLedger(parsed)
+    if (!restored) throw new LedgerError('Il file non è un backup del registro finanze.')
+    // Backup delle versioni precedenti: senza valute e tassi si tengono quelli attuali.
+    restored.baseCurrency ??= state.value.baseCurrency
+    restored.rates ??= state.value.rates
+    delete restored.outbox
+    delete restored.updatedAt
+    delete restored.configSyncedAt
+    delete restored.removedPlans
+    state.value = restored
   }
 
+  /** Torna ai conti e alle categorie predefiniti eliminando tutti i movimenti (anche dal database). */
   function reset() {
-    state.value = { ...defaultLedger(), outbox: {}, removedPlans: (state.value.plans ?? []).map((p) => p.id), configSyncedAt: state.value.configSyncedAt, updatedAt: new Date().toISOString() }
+    state.value = { ...defaultLedger(), baseCurrency: state.value.baseCurrency, rates: state.value.rates }
   }
 
   return {
     state, saveFailed,
-    addEntry, updateEntry, removeEntry, isManual, adoptDraft,
-    pendingCount, pendingChanges, markSent, pruneSaved, cloudConfig, applyCloudConfig, mergeCloudConfig, markConfigSynced,
+    addEntry, updateEntry, removeEntry, isManual,
     addPlan, updatePlan, setPlanActive, removePlan, runPlans,
     addAccount, updateAccount, removeAccount, moveAccount, setDefaultAccount, defaultAccountName, nextColor,
     setInvestment, removeInvestment, recolorCategories,

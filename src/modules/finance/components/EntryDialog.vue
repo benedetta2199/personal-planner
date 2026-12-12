@@ -20,8 +20,6 @@ const props = defineProps<{
   operation?: Operation | null
   defaultDate?: string
   prefill?: EntryPrefill | null
-  /** Consente di modificare ed eliminare anche le righe scritte a mano nel foglio Google. */
-  editSheetRows?: boolean
 }>()
 const emit = defineEmits<{ close: []; saved: [op: Operation | null]; needsInstrument: [category: string, subcategory: string] }>()
 
@@ -42,8 +40,8 @@ const form = reactive({
 })
 const error = ref<string | null>(null)
 
-const sheetRow = computed(() => !!props.operation && !ledger.isManual(props.operation.id) && !!props.editSheetRows && store.canEdit(props.operation))
-const editing = computed(() => !!props.operation && (ledger.isManual(props.operation.id) || sheetRow.value))
+/** Movimento del registro: si modifica. I dati dimostrativi si possono solo guardare. */
+const editing = computed(() => !!props.operation && ledger.isManual(props.operation.id))
 const busy = ref(false)
 const readOnly = computed(() => !!props.operation && !editing.value)
 const title = computed(() => (readOnly.value ? 'Dettaglio movimento' : editing.value ? 'Modifica voce' : 'Nuova voce di bilancio'))
@@ -287,9 +285,6 @@ function onDescriptionPick(s: { text: string }) {
 }
 
 const confirmDelete = ref(false)
-const deleteWhere = computed(() =>
-  sheetRow.value && props.operation ? `Verrà eliminata anche dal foglio Google (scheda ${props.operation.source.sheet}, riga ${props.operation.source.row}).` : '',
-)
 watch(() => props.open, (o) => !o && (confirmDelete.value = false))
 
 function remove() {
@@ -338,9 +333,9 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
         <dt>Conto</dt><dd>{{ operation.account }}<template v-if="operation.kind === 'transfer'"> → {{ operation.toAccount }}</template></dd>
         <template v-if="operation.kind !== 'transfer'"><dt>Categoria</dt><dd>{{ operation.category || '—' }}<template v-if="operation.subcategory"> › {{ operation.subcategory }}</template></dd></template>
         <dt>Descrizione</dt><dd>{{ operation.description || '—' }}</dd>
-        <dt>Origine</dt><dd>Google Sheet, foglio {{ operation.source.sheet }}, riga {{ operation.source.row }}</dd>
+        <dt>Origine</dt><dd>Dati dimostrativi</dd>
       </dl>
-      <p class="muted small">I movimenti sincronizzati si modificano nel Google Sheet; le modifiche compaiono alla prossima sincronizzazione.</p>
+      <p class="muted small">I dati dimostrativi servono solo a provare le pagine e non si modificano.</p>
     </template>
 
     <form v-else id="entry-form" class="ef" @submit.prevent="save()">
@@ -456,9 +451,6 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
         <DescriptionInput v-model="form.description" :suggestions="descriptionSuggestions" placeholder="Es. Spesa Esselunga" @pick="onDescriptionPick" />
       </label>
 
-      <p v-if="sheetRow && operation" class="muted small">
-        Riga scritta a mano nel foglio (scheda {{ operation.source.sheet }}, riga {{ operation.source.row }}): le modifiche vengono salvate subito sul foglio Google.
-      </p>
       <p class="muted small">Categorie e sotto-categorie nuove vengono aggiunte automaticamente alla Gestione.</p>
       <UiAlert v-if="error" tone="critical">{{ error }}</UiAlert>
     </form>
@@ -488,7 +480,7 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
       <strong>{{ operation.description || plainName(operation.category) || 'Voce senza descrizione' }}</strong>
       · {{ formatMoney(operation.amount, operation.currency) }} · {{ formatDate(operation.date) }}
     </p>
-    <p>L'operazione non si può annullare. {{ deleteWhere }}</p>
+    <p>L'operazione non si può annullare.</p>
   </UiConfirmDialog>
 </template>
 

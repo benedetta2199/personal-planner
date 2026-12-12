@@ -152,6 +152,8 @@ const cacheKey = (id: string) => `gp.db.${id}.v1`
 const outboxKey = (id: string) => `gp.db.${id}.outbox.v1`
 
 export const syncStatus = ref<SyncStatus>({ state: 'off', pending: 0 })
+/** Moduli che hanno già letto il database almeno una volta (prima: si mostra la copia locale). */
+export const pulledModules = ref<string[]>([])
 const mods = new Map<string, Mod>()
 let opts: StartOptions | null = null
 let flushTimer: ReturnType<typeof setTimeout> | undefined
@@ -268,7 +270,8 @@ async function pull(m: Mod) {
       const raw = await opts!.importer(m.def.id).catch(() => null)
       let base = raw ? m.def.normalize(raw) : null
       if (base && m.legacy?.dirty) base = m.def.merge(base, m.legacy.state)
-      base ??= m.legacy?.state ?? null
+      // Niente da importare: si parte dallo stato iniziale del modulo (salvato per intero).
+      base ??= m.legacy?.state ?? m.def.empty()
       // Modifiche fatte prima della prima lettura: non si perdono.
       if (base && m.outbox.size) base = m.def.merge(base, current)
       target = base
@@ -280,6 +283,7 @@ async function pull(m: Mod) {
 
   apply(m, current)
   m.pulled = true
+  if (!pulledModules.value.includes(m.def.id)) pulledModules.value = [...pulledModules.value, m.def.id]
   if (target) {
     m.state.value = target // non «apply»: le differenze vanno in coda come modifiche da inviare
     runDiff(m)
@@ -402,4 +406,5 @@ export function resetTableSyncForTests() {
   opts = null
   queue = Promise.resolve()
   syncStatus.value = { state: 'off', pending: 0 }
+  pulledModules.value = []
 }

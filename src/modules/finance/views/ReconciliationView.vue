@@ -89,7 +89,7 @@ watch(
 )
 
 // ---- Confronto ---------------------------------------------------------------
-/** Come il notebook: si confronta dal primo movimento del foglio in poi. */
+/** Come il notebook: si confronta dal primo movimento registrato in poi. */
 const since = computed(() => store.operations[0]?.date)
 const statementRows = computed(() =>
   files.value.flatMap((f) => f.rows).filter((r) => mapping[r.account]).map((r) => ({ ...r, account: mapping[r.account] })),
@@ -131,17 +131,17 @@ const STATUS: Record<ReconciliationStatus, { label: string; tone: 'good' | 'warn
   date_mismatch: { label: 'Data diversa', tone: 'warning' },
   amount_mismatch: { label: 'Importo diverso', tone: 'critical' },
   duplicate: { label: 'Duplicato', tone: 'warning' },
-  missing_in_general: { label: 'Manca nel foglio', tone: 'critical' },
+  missing_in_general: { label: 'Manca nei movimenti', tone: 'critical' },
   missing_in_statement: { label: 'Manca nell’estratto', tone: 'warning' },
 }
 
-// ---- Scrittura sul foglio -------------------------------------------------------
-const writable = computed(() => store.source === 'sheets' && !!store.accessToken)
+// ---- Correzioni dei movimenti (nel registro, quindi nel database) -----------------
+const writable = computed(() => store.source === 'db')
 const busyKey = ref<string | null>(null)
 const actionError = ref('')
 
 const signed = (amount: number, direction: 'in' | 'out') => (direction === 'out' ? -amount : amount)
-const origin = (op: Operation) => (ledger.isManual(op.id) ? 'voce dell’app' : `${op.source.sheet}, riga ${op.source.row}`)
+const origin = (op: Operation) => (op.source.sheet === 'Manuale' ? 'voce dell’app' : 'importata dal vecchio foglio')
 
 function draftOf(op: Operation, patch: Partial<{ date: string; amount: number }> = {}): EntryDraft {
   const common = { date: op.date, account: op.account, category: op.category, subcategory: op.subcategory, description: op.description, amount: op.amount, currency: op.currency, ...patch }
@@ -170,7 +170,7 @@ const useStatementAmount = (item: ReconciliationItem) => run(item, () => store.e
 async function removeFromSheet(item: ReconciliationItem) {
   const op = item.sides[0].op
   const what = `${formatDate(op.date)} · ${formatMoney(op.amount, op.currency)}${op.description ? ` · ${op.description}` : ''}`
-  const ok = await confirmDialog({ title: 'Eliminare dal foglio Google?', message: `${what}\n\nIl movimento verrà eliminato dal foglio Google.`, confirmLabel: 'Elimina', danger: true })
+  const ok = await confirmDialog({ title: 'Eliminare il movimento?', message: `${what}\n\nIl movimento verrà eliminato.`, confirmLabel: 'Elimina', danger: true })
   if (!ok) return
   void run(item, () => store.deleteOperation(op))
 }
@@ -196,13 +196,12 @@ function edit(op: Operation) {
 <template>
   <div class="stack">
     <UiCard
-      title="Confronta un estratto conto con il foglio"
-      subtitle="Carica l'estratto scaricato dall'app della banca: viene confrontato con i movimenti del foglio Google. Il file resta in questo browser, non viene caricato sul server."
+      title="Confronta un estratto conto con i tuoi movimenti"
+      subtitle="Carica l'estratto scaricato dall'app della banca: viene confrontato con i movimenti registrati. Il file resta in questo browser, non viene caricato sul server."
     >
-      <UiAlert v-if="store.source !== 'sheets'" tone="warning" class="mb">
-        Il confronto usa i movimenti del foglio Google: collega il foglio (Gestione → Dati e backup) per poter anche correggere le differenze.
+      <UiAlert v-if="store.source === 'demo'" tone="warning" class="mb">
+        Stai vedendo i dati dimostrativi: il confronto funziona, ma per correggere le differenze torna ai tuoi dati.
       </UiAlert>
-      <UiAlert v-else-if="!store.accessToken" tone="info" class="mb">Accedi per poter aggiungere, correggere o eliminare i movimenti direttamente sul foglio.</UiAlert>
 
       <label class="upload">
         <span class="upload__title">Estratti conto</span>
@@ -237,7 +236,7 @@ function edit(op: Operation) {
       </ul>
 
       <div v-if="labels.length" class="map">
-        <p class="small secondary">Conto del foglio a cui corrisponde ogni conto dell'estratto:</p>
+        <p class="small secondary">Conto dell'app a cui corrisponde ogni conto dell'estratto:</p>
         <label v-for="label in labels" :key="label" class="map__row">
           <span>{{ label }}</span>
           <select v-model="mapping[label]" class="input">
@@ -247,7 +246,7 @@ function edit(op: Operation) {
         </label>
       </div>
       <p v-if="skippedBefore" class="muted small mt">
-        {{ skippedBefore }} operazioni precedenti al primo movimento del foglio ({{ formatDate(since!) }}) non vengono confrontate.
+        {{ skippedBefore }} operazioni precedenti al primo movimento registrato ({{ formatDate(since!) }}) non vengono confrontate.
       </p>
     </UiCard>
 
@@ -255,18 +254,17 @@ function edit(op: Operation) {
       <section class="grid grid-kpi" aria-label="Riepilogo">
         <div class="summary"><span>Corrispondono</span><strong>{{ groups.matched.length }}</strong></div>
         <div class="summary" :class="{ 'summary--alert': count('amount_mismatch') }"><span>Importo diverso</span><strong>{{ count('amount_mismatch') }}</strong></div>
-        <div class="summary" :class="{ 'summary--alert': count('missing_in_general') }"><span>Mancano nel foglio</span><strong>{{ count('missing_in_general') }}</strong></div>
+        <div class="summary" :class="{ 'summary--alert': count('missing_in_general') }"><span>Mancano nei movimenti</span><strong>{{ count('missing_in_general') }}</strong></div>
         <div class="summary" :class="{ 'summary--alert': count('missing_in_statement') }"><span>Mancano nell’estratto</span><strong>{{ count('missing_in_statement') }}</strong></div>
       </section>
 
       <UiCard flush>
         <div class="toolbar">
           <UiSegmented v-model="view" :options="viewOptions" label="Righe da mostrare" />
-          <span v-if="store.syncing" class="muted small" role="status">Aggiornamento dal foglio…</span>
-          <span v-else-if="store.lastSyncAt" class="muted small">Foglio letto {{ formatDateTime(store.lastSyncAt) }}</span>
+          <span v-if="store.syncing" class="muted small" role="status">Aggiornamento…</span>
+          <span v-else-if="store.lastSyncAt" class="muted small">Dati aggiornati {{ formatDateTime(store.lastSyncAt) }}</span>
         </div>
         <UiAlert v-if="actionError" tone="critical" class="recon__alert">{{ actionError }}</UiAlert>
-        <UiAlert v-if="store.cloud.state === 'error'" tone="warning" class="recon__alert">Salvataggio sul foglio non riuscito: {{ store.cloud.message }}</UiAlert>
 
         <p v-if="!groups[view].length" class="muted recon__empty">
           {{ view === 'issues' ? 'Nessuna differenza da sistemare.' : 'Nessuna riga.' }}
@@ -274,7 +272,7 @@ function edit(op: Operation) {
         <div v-else class="recon__scroll">
           <table class="recon">
             <thead>
-              <tr><th>Esito</th><th>Estratto conto</th><th>Foglio</th><th class="recon__actions-h">Azioni</th></tr>
+              <tr><th>Esito</th><th>Estratto conto</th><th>Movimenti</th><th class="recon__actions-h">Azioni</th></tr>
             </thead>
             <tbody>
               <tr v-for="item in groups[view]" :key="item.key" :aria-busy="busyKey === item.key || undefined">
@@ -282,7 +280,7 @@ function edit(op: Operation) {
                   <UiBadge :tone="STATUS[item.status].tone">{{ STATUS[item.status].label }}</UiBadge>
                   <p v-if="item.amountDifference" class="small neg">Δ {{ formatMoney(item.amountDifference, item.statements[0]?.currency ?? 'EUR', { sign: true }) }}</p>
                   <p v-if="item.dateDifference" class="small muted">{{ item.dateDifference > 0 ? '+' : '' }}{{ item.dateDifference }} gg</p>
-                  <p v-if="item.kindMismatch" class="small neg" title="L'estratto indica un trasferimento tra conti: nel foglio è registrato come entrata o uscita, e falsa i totali.">
+                  <p v-if="item.kindMismatch" class="small neg" title="L'estratto indica un trasferimento tra conti: nei movimenti è registrato come entrata o uscita, e falsa i totali.">
                     Trasferimento registrato come {{ item.sides[0]?.op.kind === 'income' ? 'entrata' : 'uscita' }}
                   </p>
                 </td>
@@ -309,7 +307,7 @@ function edit(op: Operation) {
                 </td>
                 <td class="recon__actions">
                   <template v-if="item.status === 'missing_in_general'">
-                    <UiButton size="sm" variant="primary" icon="plus" :disabled="!writable" @click="addFromStatement(item)">Aggiungi al foglio</UiButton>
+                    <UiButton size="sm" variant="primary" icon="plus" :disabled="!writable" @click="addFromStatement(item)">Aggiungi</UiButton>
                   </template>
                   <template v-else-if="item.status === 'amount_mismatch'">
                     <UiButton
@@ -341,12 +339,12 @@ function edit(op: Operation) {
           </table>
         </div>
         <p class="muted small recon__note">
-          «Ignora» nasconde una differenza nota solo in questo browser. Le righe scritte a mano nel foglio, una volta corrette dall'app, ricevono un ID nella colonna «ID» e diventano voci dell'app.
+          «Ignora» nasconde una differenza nota solo in questo browser.
         </p>
       </UiCard>
     </template>
 
-    <EntryDialog :open="dialog.open" :operation="dialog.operation" :prefill="dialog.prefill" edit-sheet-rows @close="dialog.open = false" />
+    <EntryDialog :open="dialog.open" :operation="dialog.operation" :prefill="dialog.prefill" @close="dialog.open = false" />
   </div>
 </template>
 

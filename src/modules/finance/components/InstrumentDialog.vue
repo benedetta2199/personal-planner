@@ -139,13 +139,10 @@ const tickerMismatch = computed(
   () => searched.value && !byName.value && results.value.length > 0 && !!form.ticker && !results.value.some((r) => r.symbol === form.ticker.trim().toUpperCase()),
 )
 
-/** Messaggio sul salvataggio, coerente con lo stato reale del foglio. */
-const sheetNote = computed(() => {
-  const s = inv.sheet
-  if (s.state === 'local' || s.state === 'error') return { tone: 'warn', text: s.message ?? '' }
-  if (existing.value) return { tone: 'ok', text: 'Già presente nel foglio degli investimenti (scheda «Strumenti»): salvando aggiorni la sua riga.' }
-  return { tone: 'info', text: 'Salvando, lo strumento viene aggiunto al foglio degli investimenti (scheda «Strumenti»).' }
-})
+/** Messaggio sul salvataggio: lo strumento si salva con le finanze, nel database. */
+const sheetNote = computed(() =>
+  existing.value ? { tone: 'ok', text: 'Strumento già collegato: salvando ne aggiorni i dati.' } : { tone: 'info', text: 'Salvando, lo strumento viene collegato alla posizione e salvato con le tue finanze.' },
+)
 
 const parseNum = (t: string): number | null => {
   const s = t.trim()

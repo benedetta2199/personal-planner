@@ -49,7 +49,7 @@ interface QuickLink {
 
 // ---- Finanze ----------------------------------------------------------------
 const fin = computed(() => {
-  const ds = finance.rawDataset ? finance.dataset : null
+  const ds = finance.hasData ? finance.dataset : null
   if (!ds) return null
   const day = todayDay()
   const ops = ds.operations.filter((o) => o.date.startsWith(day.slice(0, 7)) && o.date <= day)
@@ -247,8 +247,8 @@ const journalStreak = computed(() => {
           </div>
         </div>
         <div v-else class="empty">
-          <UiIcon :name="finance.syncing ? 'refresh' : 'sheet'" :class="{ spin: finance.syncing }" />
-          {{ finance.syncing ? 'Caricamento dei dati dal foglio…' : 'Nessun dato finanziario sincronizzato.' }}
+          <UiIcon :name="finance.syncing ? 'refresh' : 'wallet'" :class="{ spin: finance.syncing }" />
+          {{ finance.syncing ? 'Caricamento delle finanze…' : 'Nessun dato finanziario.' }}
         </div>
 
         <nav class="links" aria-label="Pagine Finanze">

@@ -1,14 +1,14 @@
 /**
- * Registro locale: configurazione di conti e categorie + voci inserite a mano.
- *
- * Il foglio Google resta la sorgente principale (in sola lettura). Il registro
- * si applica *sopra* ai dati sincronizzati:
- *  - rinominare un conto o una categoria salva il vecchio nome come alias,
- *    così anche le righe del foglio vengono ricondotte al nuovo nome;
- *  - le voci manuali si aggiungono alle operazioni sincronizzate;
- *  - i conti configurati possono fissare tipo e saldo iniziale.
+ * Registro delle finanze: conti, categorie, movimenti, investimenti e piani di accumulo.
+ * È salvato nel database (vedi store/financeDb.ts); `applyLedger` ne ricava il dataset su cui
+ * lavorano tutti i calcoli.
+ *  - rinominare un conto o una categoria salva il vecchio nome come alias, così i nomi usati
+ *    in passato (anche nel vecchio foglio Google) vengono ricondotti al nuovo;
+ *  - i conti configurati fissano tipo, valuta e saldo iniziale.
+ * Le versioni precedenti leggevano i movimenti dal foglio e tenevano qui solo le voci inserite
+ * dall'app: `applyLedger` accetta ancora un dataset di partenza (usato per l'importazione e la demo).
  */
-import type { Account, AccountType, Cents, CurrencyCode, ExpenseType, FinanceDataset, IsoDate, Operation } from './types.js'
+import type { Account, AccountType, Cents, CurrencyCode, ExchangeRates, ExpenseType, FinanceDataset, IsoDate, Operation } from './types.js'
 import { accountEffects } from './calculations.js'
 import { convert } from './money.js'
 import type { InvestmentPlan } from './plans.js'
@@ -56,6 +56,10 @@ export interface AccountConfig {
   cardTheme: CardTheme
   /** Mostra il conto come carta nella dashboard. */
   showCard: boolean
+  /** Etichetta libera (es. «Carta», «Broker»), dal vecchio foglio Conti. */
+  label?: string
+  /** Valore di mercato attuale (conti di investimento), dal vecchio foglio Conti. */
+  marketValue?: Cents
 }
 
 export interface LedgerConfig {
@@ -159,6 +163,11 @@ export interface LedgerState {
   preset?: number
   /** Piani di accumulo (PAC). */
   plans?: InvestmentPlan[]
+  /** Valuta in cui si sommano gli importi (patrimonio, aggregati). */
+  baseCurrency?: CurrencyCode
+  /** Tassi di cambio verso la valuta base. */
+  rates?: ExchangeRates
+  // ---- Solo versioni precedenti (salvataggio sul foglio Google), lette all'importazione ----
   /** ID dei PAC eliminati: servono a non farli ricomparire unendo la configurazione di un altro dispositivo. */
   removedPlans?: string[]
   /** Modifiche alle voci non ancora salvate sul foglio Google (id voce → operazione). */
@@ -406,7 +415,7 @@ function mapOperation(op: Operation, r: NameResolver): Operation {
  */
 export function applyLedger(raw: FinanceDataset | null, state: LedgerState): FinanceDataset {
   const r = buildResolver(state.config)
-  const base: FinanceDataset = raw ?? { baseCurrency: 'EUR', rates: {}, accounts: [], operations: [] }
+  const base: FinanceDataset = raw ?? { baseCurrency: state.baseCurrency ?? 'EUR', rates: state.rates ?? {}, accounts: [], operations: [] }
 
   // Le voci dell'app presenti in locale (modificate e non ancora salvate) o in attesa
   // di eliminazione prevalgono sulla copia letta dal foglio.
@@ -441,8 +450,8 @@ export function applyLedger(raw: FinanceDataset | null, state: LedgerState): Fin
       type: cfg.type,
       currency: fromSheet?.currency ?? cfg.currency,
       openingBalance: cfg.openingBalance ?? fromSheet?.openingBalance ?? 0,
-      marketValue: fromSheet?.marketValue,
-      label: fromSheet?.label,
+      marketValue: fromSheet?.marketValue ?? cfg.marketValue,
+      label: fromSheet?.label ?? cfg.label,
       declared: true,
     })
   }
@@ -467,7 +476,7 @@ export function applyLedger(raw: FinanceDataset | null, state: LedgerState): Fin
     }
   }
 
-  return { baseCurrency: base.baseCurrency, rates: base.rates, accounts, operations }
+  return { baseCurrency: raw ? base.baseCurrency : (state.baseCurrency ?? 'EUR'), rates: raw ? base.rates : (state.rates ?? {}), accounts, operations }
 }
 
 /** Somma (in valuta del conto) dei movimenti del conto con data precedente a `date`. */

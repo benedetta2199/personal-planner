@@ -9,10 +9,10 @@ installabile su telefono e computer (PWA), pubblicata su Vercel con il piano gra
 browser (Vue 3 + Pinia, PWA)
   │
   ├── /api/*  → funzioni Vercel in api/      → gestori in server/
-  │                                             ├── Google Sheets e Drive (finanze, buste paga)
+  │                                             ├── Google Drive (buste paga) e quotazioni
   │                                             └── login: token dell'app → sessione Supabase
   │
-  └── Supabase (Postgres, Row Level Security)   ← agenda, obiettivi, abitudini, diario (finanze: in corso)
+  └── Supabase (Postgres, Row Level Security)   ← agenda, obiettivi, abitudini, diario, finanze
 ```
 
 | Cartella | Contenuto |
@@ -82,8 +82,14 @@ fogli Google.
    database i dati della scheda nascosta `_planner_moduli` (letta una volta sola da
    `/api/planner/legacy`), più le modifiche locali mai arrivate al foglio. Le schede leggibili del
    foglio del planner (Scadenze, Obiettivi, Diario…) non vengono più aggiornate.
-2. Finanze: conti, categorie, operazioni, investimenti; poi via la pagina «Importazione»
+2. ✅ Finanze: conti, categorie, movimenti, valute, strumenti e piani di accumulo. Al primo avvio
+   l'app unisce il foglio del bilancio, la configurazione della scheda nascosta `_planner`, il foglio
+   degli strumenti (letti una volta sola da `/api/finance/legacy`) e il registro locale. Ogni movimento
+   diventa una riga di `operations` con i nomi già canonici; la pagina «Importazione» non c'è più.
 3. Buste paga: salvate prima nel database e poi copiate su Drive (PDF e foglio `busta_paga_<anno>`)
+
+Le letture una tantum dei fogli (`/api/planner/legacy`, `/api/finance/legacy` e i lettori in `server/`
+che usano) si potranno eliminare quando tutti i dispositivi avranno aperto la nuova versione.
 
 ## Aggiungere…
 

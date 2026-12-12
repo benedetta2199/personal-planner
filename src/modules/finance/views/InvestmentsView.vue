@@ -46,7 +46,6 @@ const pct = (v: number | null) => {
 const tone = (v: number | null) => (v === null || v === 0 ? '' : v > 0 ? 'pos' : 'neg')
 
 onMounted(async () => {
-  await inv.loadInstruments()
   await inv.refresh()
 })
 // Anche il cambio dell'indice di riferimento scarica le sue quotazioni.
@@ -460,9 +459,6 @@ const priceText = (p: Position) =>
           <UiAlert v-if="unlinked.length" tone="info" title="Completa i dati per il tracking giornaliero">
             {{ unlinked.length }} posizioni senza dati dello strumento (ETF, azione o obbligazione): {{ unlinked.map((p) => plainName(p.name)).join(', ') }}.
             <template #actions><UiButton size="sm" variant="primary" @click="link(unlinked[0])">Configura «{{ plainName(unlinked[0].name) }}»</UiButton></template>
-          </UiAlert>
-          <UiAlert v-if="inv.sheet.state === 'local' || inv.sheet.state === 'error'" :tone="inv.sheet.state === 'error' ? 'warning' : 'info'" title="Archivio investimenti">
-            {{ inv.sheet.message }}
           </UiAlert>
 
           <!-- Posizioni -------------------------------------------------------->

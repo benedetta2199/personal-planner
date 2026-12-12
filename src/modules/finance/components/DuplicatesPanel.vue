@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Controllo dei movimenti doppi (stessa data e stesso importo).
- * L'elenco è ricalcolato dai dati attuali: dopo ogni eliminazione (e risincronizzazione del foglio)
- * si lavora sempre sulle righe aggiornate, anche se i numeri di riga cambiano.
+ * L'elenco è ricalcolato dai dati attuali: dopo ogni eliminazione
+ * si lavora sempre sui movimenti aggiornati.
  */
 import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
@@ -12,11 +12,9 @@ import { formatDate, formatMoney } from '@/core/utils/format'
 import { readJson, writeJson } from '@/core/utils/storage'
 import { duplicateKey, findDuplicateGroups, ignoreKey, type DuplicateGroup, type Operation } from '../domain'
 import { useFinanceStore } from '../store/financeStore'
-import { useLedgerStore } from '../store/ledgerStore'
 import { plainName } from '../presentation'
 
 const store = useFinanceStore()
-const ledger = useLedgerStore()
 
 const IGNORE_KEY = 'gp.finance.duplicates.ignored'
 const ignored = ref(new Set(readJson<string[]>(IGNORE_KEY) ?? []))
@@ -38,7 +36,7 @@ function check() {
 }
 
 function sourceLabel(op: Operation) {
-  return ledger.isManual(op.id) ? "Inserita dall'app" : `Foglio ${op.source.sheet}, riga ${op.source.row}`
+  return op.source.sheet === 'Manuale' ? "Inserita dall'app" : 'Importata dal vecchio foglio'
 }
 /** Categoria e sotto-categoria (uguali in tutto il gruppo): mostrate nell'intestazione. */
 function categoryLabel(op: Operation) {
@@ -85,8 +83,8 @@ async function keepFirst(g: DuplicateGroup) {
     // Limite di sicurezza: al massimo tante eliminazioni quanti erano i doppioni.
     for (let n = 0; n < others; n++) {
       const current = store.dataset.operations.filter((o) => duplicateKey(o) === g.key)
-      // Dal fondo: eliminare le righe più basse del foglio non sposta quelle sopra.
-      const victim = current.slice(1).filter((o) => store.canEdit(o)).sort((a, b) => b.source.row - a.source.row)[0]
+      // Si tiene il primo e si elimina un doppione.
+      const victim = current.slice(1).filter((o) => store.canEdit(o))[0]
       if (!victim) break
       await store.deleteOperation(victim)
       removed++

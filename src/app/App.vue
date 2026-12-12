@@ -52,8 +52,8 @@ watch(collapsed, (v) => writeJson(SIDE_KEY, v))
 
 /** Pagine pubbliche (login): senza navigazione. */
 const isPublic = computed(() => !!route.meta.public)
-/** Modifiche rifiutate o non inviabili (senza rete basta l'indicatore). Il Finanze ha i suoi avvisi. */
-const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && status.value.state === 'error' && !route.path.startsWith('/finanze'))
+/** Modifiche rifiutate o non inviabili (senza rete basta l'indicatore). */
+const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && status.value.state === 'error')
 </script>
 
 <template>

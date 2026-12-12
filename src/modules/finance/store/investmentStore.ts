@@ -3,9 +3,8 @@ import { computed, ref, shallowRef } from 'vue'
 import { readJson, writeJson } from '@/core/utils/storage'
 import { persistedState } from '@/core/utils/persisted'
 import { todayIso } from '@/core/utils/format'
-import { buildResolver, DEFAULT_BENCHMARK, computePortfolioSeries, computePositions, groupInvestmentOps, splitSubKey, subKey, summarizePortfolio, type InvestmentConfig, type QuoteSeries } from '../domain'
+import { DEFAULT_BENCHMARK, computePortfolioSeries, computePositions, groupInvestmentOps, summarizePortfolio, type InvestmentConfig, type QuoteSeries } from '../domain'
 import { fetchQuotes } from '../data/quotesApi'
-import { deleteInstrument, listInstruments, saveInstrument } from '../data/investmentsApi'
 import { FinanceApiError } from '../data/financeApi'
 import { useFinanceStore } from './financeStore'
 import { useLedgerStore } from './ledgerStore'
@@ -94,60 +93,15 @@ export const useInvestmentStore = defineStore('finance-investments', () => {
     }
   }
 
-  // ---- Archivio strumenti sul Google Sheet dedicato --------------------------
-  /** synced = allineato al foglio; local = salvato solo in questo browser. */
-  const sheet = ref<{ state: 'unknown' | 'synced' | 'local' | 'error'; message?: string }>({ state: 'unknown' })
-  const NOT_CONFIGURED = new Set(['not_configured', 'token_not_configured', 'unavailable'])
-
-  function noteSheetError(e: unknown) {
-    const code = e instanceof FinanceApiError ? e.code : 'unknown'
-    const message = (e as Error).message
-    sheet.value = NOT_CONFIGURED.has(code)
-      ? { state: 'local', message: 'Google Sheet degli investimenti non configurato (INVESTMENTS_SHEET_ID): i dati restano solo in questo browser.' }
-      : { state: 'error', message }
-  }
-
-  /** Scarica gli strumenti dal foglio: i dati del foglio prevalgono su quelli locali. */
-  async function loadInstruments() {
-    try {
-      const { instruments } = await listInstruments(finance.accessToken || undefined)
-      const r = buildResolver(ledger.state.config)
-      for (const it of instruments) {
-        const cat = r.category(it.category, 'expense')
-        const key = subKey(cat, r.subcategory(cat, it.subcategory))
-        ledger.setInvestment(key, it.instrument)
-      }
-      sheet.value = { state: 'synced' }
-    } catch (e) {
-      noteSheetError(e)
-    }
-  }
-
-  /** Salva subito in locale, poi sul foglio. Restituisce true se il foglio è aggiornato. */
+  // ---- Strumenti: salvati con il registro delle finanze, nel database ------------
   async function saveInstrumentData(key: string, cfg: InvestmentConfig): Promise<boolean> {
     ledger.setInvestment(key, cfg)
-    const { category, subcategory } = splitSubKey(key)
-    try {
-      await saveInstrument({ key, category, subcategory, instrument: ledger.state.investments![key] }, finance.accessToken || undefined)
-      sheet.value = { state: 'synced' }
-      return true
-    } catch (e) {
-      noteSheetError(e)
-      return false
-    }
+    return true
   }
-
   async function removeInstrumentData(key: string): Promise<boolean> {
     ledger.removeInvestment(key)
-    try {
-      await deleteInstrument(key, finance.accessToken || undefined)
-      sheet.value = { state: 'synced' }
-      return true
-    } catch (e) {
-      noteSheetError(e)
-      return false
-    }
+    return true
   }
 
-  return { sheet, loadInstruments, saveInstrumentData, removeInstrumentData, loading, error, groups, symbols, fetchSymbols, positions, summary, series, quotes, fetchedAt, refresh, isStale, benchmark, benchmarkQuote, benchmarkError }
+  return { saveInstrumentData, removeInstrumentData, loading, error, groups, symbols, fetchSymbols, positions, summary, series, quotes, fetchedAt, refresh, isStale, benchmark, benchmarkQuote, benchmarkError }
 })

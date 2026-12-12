@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { confirmDialog } from '@/core/ui/confirm'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
@@ -12,7 +12,6 @@ import { useLedgerStore } from '../store/ledgerStore'
 import AccountDialog from '../components/AccountDialog.vue'
 import InstrumentDialog from '../components/InstrumentDialog.vue'
 import DuplicatesPanel from '../components/DuplicatesPanel.vue'
-import { useInvestmentStore } from '../store/investmentStore'
 import { ACCOUNT_TYPE_LABEL, CARD_THEME_META, subcategoryColor } from '../presentation'
 import { categoryIcon, guessCategoryEmoji, leadingEmoji } from '../categoryIcons'
 import UiColorPicker from '@/core/ui/UiColorPicker.vue'
@@ -215,7 +214,6 @@ async function recolor() {
   flash('Colori riassegnati: ogni categoria ha ora una tinta propria, le sotto-categorie ne usano le varianti.')
 }
 // ---- Strumenti di investimento ------------------------------------------------
-const inv = useInvestmentStore()
 const isInvestment = (c: CategoryConfig) => c.kind === 'expense' && c.defaultExpenseType === 'investment'
 const instrumentOf = (c: CategoryConfig, sub: string) => ledger.state.investments?.[subKey(c.name, sub)]
 const insDialog = ref(false)
@@ -226,9 +224,6 @@ function openInstrument(category: string, sub: string | null) {
   insSub.value = sub
   insDialog.value = true
 }
-onMounted(() => {
-  if (props.section === 'categories') inv.loadInstruments()
-})
 
 function importFromData() {
   const added = ledger.seedFrom(store.dataset)
@@ -263,7 +258,7 @@ async function importBackup(e: Event) {
   const text = await file.text()
   const ok = await confirmDialog({
     title: 'Ripristinare il backup?',
-    message: 'Conti, categorie e voci manuali attuali verranno sostituiti con quelli del backup.',
+    message: 'Conti, categorie e movimenti attuali verranno sostituiti con quelli del backup, anche nel database.',
     confirmLabel: 'Ripristina',
     danger: true,
   })
@@ -273,7 +268,7 @@ async function importBackup(e: Event) {
 async function resetLedger() {
   const ok = await confirmDialog({
     title: 'Ripristinare il registro?',
-    message: `Verranno eliminate tutte le ${ledger.state.entries.length} voci manuali e ripristinati conti e categorie predefiniti.
+    message: `Verranno eliminati tutti i ${ledger.state.entries.length} movimenti, anche dal database, e ripristinati conti e categorie predefiniti.
 
 L'operazione non si può annullare.`,
     confirmLabel: 'Elimina tutto',
@@ -281,7 +276,7 @@ L'operazione non si può annullare.`,
   })
   if (!ok) return
   ledger.reset()
-  flash('Registro locale ripristinato.')
+  flash('Registro ripristinato.')
 }
 </script>
 
@@ -473,7 +468,7 @@ L'operazione non si può annullare.`,
           <button v-for="n in unconfiguredCategories" :key="n" type="button" class="chip" @click="adoptCategory(n)"><UiIcon name="plus" :size="14" />{{ n }}</button>
         </div>
       </div>
-      <p class="muted small note">Rinominare una categoria non modifica il Google Sheet: il vecchio nome viene ricordato, così i movimenti sincronizzati continuano a ricadere nella categoria rinominata.</p>
+      <p class="muted small note">Rinominare una categoria aggiorna tutti i suoi movimenti; il vecchio nome resta come alias, così anche i movimenti importati con quel nome continuano a ricadervi.</p>
     </section>
 
     <!-- DATI ------------------------------------------------------------->
@@ -482,10 +477,8 @@ L'operazione non si può annullare.`,
         <h2 id="mg-data" class="panel__title"><span class="icon-chip"><UiIcon name="sheet" /></span>Dati e backup</h2>
       </header>
       <p class="secondary">
-        Le voci inserite dall'app vengono scritte nelle schede <strong>Entrate</strong>, <strong>Uscite</strong> e <strong>Transazioni</strong> del foglio Google;
-        conti, categorie, icone e saldi iniziali nella scheda nascosta <strong>_planner</strong>. Così li ritrovi su ogni dispositivo.
-        <template v-if="ledger.pendingCount()"><br /><strong>{{ ledger.pendingCount() }} modifiche</strong> sono ancora solo in questo browser e verranno inviate alla prossima sincronizzazione.</template>
-        Il backup .json resta utile come copia di sicurezza.
+        Movimenti, conti, categorie, investimenti e piani di accumulo sono salvati nel database: li ritrovi su ogni dispositivo,
+        e questo browser ne tiene una copia per usarli anche senza connessione. Il backup .json resta utile come copia di sicurezza.
       </p>
       <div class="row data__actions">
         <UiButton variant="primary" icon="download" @click="exportBackup">Esporta backup (.json)</UiButton>

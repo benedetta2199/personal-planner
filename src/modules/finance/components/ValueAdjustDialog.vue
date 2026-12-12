@@ -63,7 +63,7 @@ async function persist(adjustment: number | null) {
     updatedAt: undefined,
   })
   saving.value = false
-  if (!ok) error.value = 'Correzione salvata su questo dispositivo, ma non sul foglio Google: riprova più tardi.'
+  if (!ok) error.value = 'Correzione non salvata: riprova.'
   else emit('close')
 }
 function save() {
