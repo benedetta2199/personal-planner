@@ -19,6 +19,7 @@ import {
   type PlanFrequency,
   type FinanceDataset,
   type InvestmentConfig,
+  type LedgerState,
   type Operation,
 } from '../domain'
 
@@ -432,6 +433,11 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     state.value = restored
   }
 
+  /** Sostituisce il registro in un colpo solo (chiusura e riapertura degli anni): le differenze vanno nel database. */
+  function replaceState(next: LedgerState) {
+    state.value = next
+  }
+
   /** Torna ai conti e alle categorie predefiniti eliminando tutti i movimenti (anche dal database). */
   function reset() {
     state.value = { ...defaultLedger(), baseCurrency: state.value.baseCurrency, rates: state.value.rates }
@@ -444,7 +450,7 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     addAccount, updateAccount, removeAccount, moveAccount, setDefaultAccount, defaultAccountName, nextColor,
     setInvestment, removeInvestment, recolorCategories,
     findCategory, addCategory, updateCategory, removeCategory, addSubcategory, renameSubcategory, removeSubcategory, usage,
-    seedFrom, exportJson, importJson, reset,
+    seedFrom, exportJson, importJson, reset, replaceState,
   }
 })
 

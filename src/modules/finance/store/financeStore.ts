@@ -25,6 +25,7 @@ import { todayIso } from '@/core/utils/format'
 import { db } from '@/core/db/supabase'
 import { pulledModules, refresh, syncStatus } from '@/core/db/tableSync'
 import { useLedgerStore, type EntryDraft } from './ledgerStore'
+import { useArchiveStore } from './archiveStore'
 import { useAuthStore } from '@/app/auth/authStore'
 
 /** `db`: il registro salvato nel database; `demo`: dati dimostrativi, solo in questo browser. */
@@ -42,8 +43,22 @@ export const useFinanceStore = defineStore('finance', () => {
   /** Dati dimostrativi, mostrati al posto del registro finché non si tolgono. */
   const demoDataset = shallowRef<FinanceDataset | null>(null)
   const source = computed<DataSource>(() => (demoDataset.value ? 'demo' : 'db'))
-  /** Dati effettivi: registro (o demo + registro), con nomi canonici e conti completi. */
-  const dataset = computed<FinanceDataset>(() => applyLedger(demoDataset.value, ledger.state))
+
+  /** Anni chiusi mostrati nelle pagine (sola lettura): i loro movimenti si aggiungono a quelli del registro. */
+  const archive = useArchiveStore()
+  const showArchived = ref(false)
+  const archivedDataset = computed<FinanceDataset | null>(() =>
+    showArchived.value && archive.archivedOps?.length
+      ? { baseCurrency: ledger.state.baseCurrency ?? 'EUR', rates: ledger.state.rates ?? {}, accounts: [], operations: archive.archivedOps }
+      : null,
+  )
+  async function setShowArchived(on: boolean) {
+    if (on) await archive.loadArchived()
+    showArchived.value = on
+  }
+
+  /** Dati effettivi: registro (più demo o anni chiusi, se mostrati), con nomi canonici e conti completi. */
+  const dataset = computed<FinanceDataset>(() => applyLedger(demoDataset.value ?? archivedDataset.value, ledger.state))
 
   /** Prima lettura del database non ancora arrivata (si mostra la copia locale). */
   const loading = computed(() => !!db && !pulledModules.value.includes('finance'))
@@ -175,9 +190,9 @@ export const useFinanceStore = defineStore('finance', () => {
 
   return {
     // stato
-    dataset, hasData, source, lastSyncAt, loading, syncing, accessToken, filters, today,
+    dataset, hasData, source, lastSyncAt, loading, syncing, accessToken, filters, today, showArchived,
     // azioni
-    init, sync, loadDemo, clearDemo, resetFilters, runPlans, canEdit, editOperation, deleteOperation,
+    init, sync, loadDemo, clearDemo, resetFilters, runPlans, canEdit, editOperation, deleteOperation, setShowArchived,
     // derivati
     range, operations, filteredOperations, flowSummary, balanceAsOf, balances, netWorth, months, monthlyFlows, balanceSeries,
     accountNames, categories, subcategoryKeys, currencies, baseCurrency,

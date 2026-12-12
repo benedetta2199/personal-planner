@@ -73,6 +73,18 @@ continuano a modificare lo stato come sempre. A ogni modifica partono solo le ri
 rete restano in coda sul dispositivo. Rileggendo vince il database, riga per riga, tranne le modifiche
 ancora in coda. Nel browser resta una copia compressa per aprire l'app subito e senza rete.
 
+### Archivio degli anni chiusi
+
+Da Finanze → Gestione → Dati e backup si può chiudere un anno passato, dal più vecchio
+(`src/modules/finance/domain/archive.ts`, `store/archiveStore.ts`). I suoi movimenti escono da
+`operations` e finiscono in un'unica riga di `archives` (jsonb, che Postgres comprime da sé): l'app
+carica e sincronizza solo gli anni aperti. I saldi restano esatti perché il saldo al 31/12 diventa il
+saldo di apertura dei conti (con `openingDate` al 1° gennaio successivo); acquisti e vendite degli
+investimenti e i movimenti di conti non configurati restano nel registro, così il portafoglio non
+cambia. Gli anni chiusi si possono rivedere in sola lettura («Mostra anche gli anni chiusi») e
+riaprire, partendo dall'ultimo. La vista `archives_overview` riporta lo spazio occupato prima e dopo
+la compressione.
+
 ### Migrazione da Google Sheets a Supabase
 
 Si procede un modulo alla volta. Quando un modulo passa al database, si elimina la sua parte sui

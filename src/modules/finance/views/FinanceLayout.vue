@@ -68,6 +68,12 @@ usePrimaryAction({ label: 'Aggiungi voce', run: () => void router.push({ name: '
         <UiButton size="sm" @click="store.clearDemo()">Torna ai tuoi dati</UiButton>
       </template>
     </UiAlert>
+    <UiAlert v-else-if="store.showArchived" tone="info" title="Stai vedendo anche gli anni chiusi">
+      I movimenti archiviati sono inclusi nei grafici e nei totali, in sola lettura.
+      <template #actions>
+        <UiButton size="sm" @click="store.setShowArchived(false)">Nascondi gli anni chiusi</UiButton>
+      </template>
+    </UiAlert>
     <UiAlert v-else-if="empty" tone="info" title="Nessun movimento">
       Aggiungi la prima spesa o entrata con «Aggiungi voce», oppure carica i dati dimostrativi per provare le pagine.
       <template #actions>

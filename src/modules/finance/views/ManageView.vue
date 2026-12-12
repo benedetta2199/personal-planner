@@ -12,6 +12,7 @@ import { useLedgerStore } from '../store/ledgerStore'
 import AccountDialog from '../components/AccountDialog.vue'
 import InstrumentDialog from '../components/InstrumentDialog.vue'
 import DuplicatesPanel from '../components/DuplicatesPanel.vue'
+import ArchivePanel from '../components/ArchivePanel.vue'
 import { ACCOUNT_TYPE_LABEL, CARD_THEME_META, subcategoryColor } from '../presentation'
 import { categoryIcon, guessCategoryEmoji, leadingEmoji } from '../categoryIcons'
 import UiColorPicker from '@/core/ui/UiColorPicker.vue'
@@ -488,6 +489,9 @@ L'operazione non si può annullare.`,
         </label>
         <UiButton variant="ghost" icon="trash" class="danger" @click="resetLedger">Ripristina predefiniti</UiButton>
       </div>
+
+      <h3 class="data__sub">Archivio degli anni chiusi</h3>
+      <ArchivePanel />
 
       <h3 class="data__sub">Righe duplicate</h3>
       <DuplicatesPanel />
