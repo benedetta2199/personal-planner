@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
@@ -10,17 +10,13 @@ import { useLedgerStore } from '../store/ledgerStore'
 import { financeTabs } from '../routes'
 import { useAuthStore } from '@/app/auth/authStore'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
-import { useSlidingIndicator } from '@/core/ui/slidingIndicator'
+import UiTabNav from '@/core/ui/UiTabNav.vue'
 
 const store = useFinanceStore()
 const ledger = useLedgerStore()
 const router = useRouter()
 const route = useRoute()
-/** Scheda attiva: la sezione (anche annidata) corrente; «Mese» solo sulla propria pagina. */
-const isTabOn = (name: string) => (name === 'finance-month' ? route.name === name : route.matched.some((r) => r.name === name))
 onMounted(() => store.init())
-const tabsEl = ref<HTMLElement | null>(null)
-const tabInd = useSlidingIndicator(tabsEl, '.fin__tab--on', () => route.fullPath)
 
 /** Token rifiutato dal server: si esce e si torna al login. */
 const auth = useAuthStore()
@@ -95,13 +91,7 @@ const cloudChip = computed(() => {
     </header>
 
     <div class="fin__navrow">
-      <nav ref="tabsEl" class="fin__tabs" :class="{ 'fin__tabs--ready': tabInd.style.value }" aria-label="Sezioni finanze">
-        <span v-if="tabInd.style.value" class="fin__ind" :class="{ 'fin__ind--anim': tabInd.animate.value }" :style="tabInd.style.value" aria-hidden="true" />
-        <RouterLink v-for="t in financeTabs" :key="t.name" :to="{ name: t.name }" class="fin__tab" :class="{ 'fin__tab--on': isTabOn(t.name) }" :aria-current="isTabOn(t.name) ? 'page' : undefined" active-class="" exact-active-class="">
-          <UiIcon :name="t.icon" :size="16" />
-          {{ t.label }}
-        </RouterLink>
-      </nav>
+      <UiTabNav :tabs="financeTabs" label="Sezioni finanze" />
       <RouterLink
         :to="{ name: 'finance-manage' }"
         class="fin__gear"
@@ -176,40 +166,7 @@ const cloudChip = computed(() => {
 
 /* Schede di sezione + ingranaggio della gestione */
 .fin__navrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.fin__tabs {
-  position: relative;
-  display: flex;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 999px;
-  background: var(--surface);
-  overflow-x: auto;
-  scrollbar-width: none;
-  min-width: 0;
-}
-.fin__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  font-weight: 500;
-  font-size: 0.88rem;
-  position: relative;
-  z-index: 1;
-  transition: background 0.15s ease, color 0.25s ease, transform 0.2s var(--ease-spring);
-}
-.fin__tab:active { transform: scale(0.96); }
-.fin__tab :deep(svg) { transition: transform 0.3s var(--ease-spring); }
-.fin__tab:hover :deep(svg) { transform: rotate(-8deg) scale(1.08); }
-.fin__ind { position: absolute; top: 0; left: 0; border-radius: 999px; background: var(--ink); pointer-events: none; }
-.fin__ind--anim { transition: transform 0.42s var(--ease-spring), width 0.42s var(--ease-spring); }
-.fin__tab:hover { background: var(--brand-soft); color: var(--on-brand); text-decoration: none; }
-.fin__tab--on, .fin__tab--on:hover { color: var(--brand); background: var(--ink); font-weight: 600; }
-.fin__tabs--ready .fin__tab--on { background: transparent; }
-.fin__tab:focus-visible, .fin__gear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fin__gear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fin__gear {
   display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%;
   background: var(--surface); color: var(--text-secondary);
@@ -235,7 +192,6 @@ const cloudChip = computed(() => {
   .fin__cloud-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .fin__issues { padding: 0 10px; }
   .fin__actions :deep(.btn--primary) { width: 40px; padding: 0; gap: 0; }
-  .fin__tab { padding: 8px 12px; }
   .fin__gear { width: 42px; height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) { .fin__gear :deep(svg) { transition: none; } }

@@ -27,7 +27,7 @@ import {
 } from 'reka-ui'
 import UiIcon from './UiIcon.vue'
 
-const props = withDefaults(defineProps<{ label: string; required?: boolean; disabled?: boolean; shortcuts?: boolean }>(), { shortcuts: true })
+withDefaults(defineProps<{ label: string; required?: boolean; disabled?: boolean; shortcuts?: boolean }>(), { shortcuts: true })
 const model = defineModel<string>({ required: true })
 
 const value = computed<DateValue | undefined>({

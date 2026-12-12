@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import SubNav from '../../components/SubNav.vue'
+import UiTabNav from '@/core/ui/UiTabNav.vue'
 import { manageTabs } from '../../routes'
 </script>
 
 <template>
   <div class="ml">
-    <SubNav :tabs="manageTabs" label="Sezioni di gestione" />
+    <UiTabNav variant="secondary" :tabs="manageTabs" label="Sezioni di gestione" />
     <RouterView />
   </div>
 </template>

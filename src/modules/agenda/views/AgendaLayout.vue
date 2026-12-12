@@ -7,7 +7,6 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import { fmtLongDay } from '@/core/utils/dates'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
-import SubNav from '@/modules/finance/components/SubNav.vue'
 import CommitmentDialog from '../components/CommitmentDialog.vue'
 import AgendaAddMenu from '../components/AgendaAddMenu.vue'
 import GameBar from '../components/game/GameBar.vue'
@@ -43,7 +42,7 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
     <GameBar />
     <div class="ag__nav">
       <UiTabNav :tabs="tabs" label="Sezioni dell'agenda" />
-      <SubNav v-if="subPages.length" :tabs="subPages" :label="`Pagine di ${current?.label}`" class="ag__sub" />
+      <UiTabNav v-if="subPages.length" variant="secondary" :tabs="subPages" :label="`Pagine di ${current?.label}`" />
     </div>
     <UiAlert v-if="store.saveFailed" tone="critical" title="Salvataggio non riuscito">
       Il browser non permette di salvare i dati (spazio pieno o modalità privata): le ultime modifiche andranno perse alla chiusura.
@@ -56,11 +55,8 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
 
 <style scoped>
 .ag { display: flex; flex-direction: column; gap: 20px; }
-.ag__nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-/* Sotto-schede più piccole e leggere delle schede principali. */
-.ag__nav .ag__sub { background: transparent; padding: 0; }
-.ag__sub :deep(.sn__tab) { padding: 7px 14px; font-size: 0.86rem; background: var(--surface); }
-.ag__sub :deep(.sn__tab--on) { background: var(--brand); }
+/* Primo livello (sezioni) e, sotto, il secondo (pagine della sezione). */
+.ag__nav { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .ag__icon {
   width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease;
@@ -68,5 +64,4 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
 .ag__icon:hover { background: var(--brand-soft); color: var(--on-brand); text-decoration: none; }
 .ag__icon--on { background: var(--brand); color: var(--on-brand); }
 .ag__icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 640px) { .ag__nav { flex-direction: column; align-items: stretch; } .ag__sub { align-self: flex-start; } }
 </style>

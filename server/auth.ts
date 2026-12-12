@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 
 export interface AuthRequest {
   method: string
@@ -21,12 +21,6 @@ const fail = (status: number, code: string, message: string) => ({ status, body:
 /** Token valido ma database non raggiungibile: il login riesce, il problema viene mostrato a parte. */
 const dbFail = (code: string, message: string) => ({ status: 200, body: { ok: true, dbError: { code, message } } as AuthBody })
 
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a)
-  const y = Buffer.from(b)
-  return x.length === y.length && timingSafeEqual(x, y)
-}
-
 /** URL del progetto Supabase senza «/rest/v1» o barre finali (si accetta anche l'indirizzo dell'API). */
 export const supabaseBaseUrl = (raw: string | undefined) =>
   (raw ?? '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '')
@@ -43,10 +37,8 @@ export const supabaseBaseUrl = (raw: string | undefined) =>
  */
 export async function handleAuthCheck(req: AuthRequest): Promise<{ status: number; body: AuthBody }> {
   if (req.method !== 'POST') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
-  const expected = req.env.APP_ACCESS_TOKEN?.trim()
-  if (!expected) return fail(503, 'token_not_configured', 'Configura APP_ACCESS_TOKEN sul server per poter accedere.')
-  const provided = req.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-  if (!provided || !safeEqual(provided, expected)) return fail(401, 'unauthorized', 'Token di accesso non valido.')
+  const denied = checkAccess(req.env, req.authorization, 'Configura APP_ACCESS_TOKEN sul server per poter accedere.')
+  if (denied) return fail(denied.status, denied.code, denied.message)
 
   const email = req.env.SUPABASE_OWNER_EMAIL?.trim()
   const password = req.env.SUPABASE_OWNER_PASSWORD

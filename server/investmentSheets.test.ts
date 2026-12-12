@@ -10,7 +10,7 @@ const env = {
 
 /** Finto Google Sheets in memoria: una scheda «Strumenti». */
 function fakeSheets(initial: unknown[][] = []) {
-  let rows = initial.map((r) => [...r])
+  const rows = initial.map((r) => [...r])
   const calls: string[] = []
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = decodeURIComponent(String(input))

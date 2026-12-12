@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 import { valueAt, type QuoteSeries, type SymbolMatch } from '../src/modules/finance/domain/investments.js'
 
 export type { QuoteSeries, SymbolMatch }
@@ -93,12 +93,6 @@ const MAX_SYMBOLS = 40
 
 const fail = (status: number, code: string, message: string) => ({ status, body: { ok: false as const, code, message } })
 
-function safeEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a)
-  const bb = Buffer.from(b)
-  return ba.length === bb.length && timingSafeEqual(ba, bb)
-}
-
 interface ChartResult {
   meta: { currency?: string; symbol: string; longName?: string; shortName?: string; regularMarketPrice?: number; regularMarketTime?: number; gmtoffset?: number }
   timestamp?: number[]
@@ -148,11 +142,8 @@ function normalizeCurrency(s: RawSeries): RawSeries {
 
 export async function handleQuotes(req: QuotesRequest): Promise<{ status: number; body: QuotesResponse }> {
   if (req.method !== 'GET') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
-  const expected = req.env.APP_ACCESS_TOKEN?.trim()
-  if (expected) {
-    const provided = req.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-    if (!provided || !safeEqual(provided, expected)) return fail(401, 'unauthorized', 'Token di accesso mancante o non valido.')
-  }
+  const denied = checkAccess(req.env, req.authorization)
+  if (denied) return fail(denied.status, denied.code, denied.message)
   const fetchImpl = req.fetchImpl ?? fetch
 
   // ---- Ricerca ticker ----------------------------------------------------

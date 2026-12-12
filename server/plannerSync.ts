@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 import { appsScriptFromEnv, type AppsScriptClient } from './appsScript.js'
 import { googleId, SheetsError } from './googleSheets.js'
 
@@ -53,12 +53,6 @@ export interface PlannerRequest {
 }
 
 const fail = (status: number, code: string, message: string) => ({ status, body: { ok: false as const, code, message } })
-
-function safeEqual(a: string, b: string) {
-  const x = Buffer.from(a)
-  const y = Buffer.from(b)
-  return x.length === y.length && timingSafeEqual(x, y)
-}
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const isTimestamp = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v))
@@ -181,10 +175,8 @@ class PlannerSheet {
 
 export async function handlePlannerSync(req: PlannerRequest): Promise<{ status: number; body: PlannerBody }> {
   if (req.method !== 'POST') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
-  const expected = req.env.APP_ACCESS_TOKEN?.trim()
-  if (!expected) return fail(503, 'token_not_configured', 'Configura APP_ACCESS_TOKEN per salvare i dati sul foglio Google.')
-  const provided = req.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-  if (!provided || !safeEqual(provided, expected)) return fail(401, 'unauthorized', 'Token di accesso mancante o non valido.')
+  const denied = checkAccess(req.env, req.authorization, 'Configura APP_ACCESS_TOKEN per salvare i dati sul foglio Google.')
+  if (denied) return fail(denied.status, denied.code, denied.message)
 
   const body = isObject(req.body) ? req.body : {}
   const incoming = validateModules(body.modules)

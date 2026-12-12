@@ -6,8 +6,10 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref, type WatchS
  * posizione e dimensioni; si aggiorna quando cambia `source` o cambiano le misure.
  * `ready` diventa vero dopo la prima misura: prima di allora l'opzione attiva usa il suo sfondo,
  * così non c'è un frame senza evidenziazione. `animate` evita lo scorrimento al primo disegno.
+ * Con `underline` restituisce solo larghezza e posizione orizzontale: l'altezza e la posizione
+ * verticale (una linea sotto l'opzione) le decide il CSS.
  */
-export function useSlidingIndicator(container: Ref<HTMLElement | null>, activeSelector: string, source: WatchSource) {
+export function useSlidingIndicator(container: Ref<HTMLElement | null>, activeSelector: string, source: WatchSource, options: { underline?: boolean } = {}) {
   const style = ref<Record<string, string> | null>(null)
   const animate = ref(false)
 
@@ -18,11 +20,9 @@ export function useSlidingIndicator(container: Ref<HTMLElement | null>, activeSe
       style.value = null
       return
     }
-    style.value = {
-      width: `${el.offsetWidth}px`,
-      height: `${el.offsetHeight}px`,
-      transform: `translate(${el.offsetLeft}px, ${el.offsetTop}px)`,
-    }
+    style.value = options.underline
+      ? { width: `${el.offsetWidth}px`, transform: `translateX(${el.offsetLeft}px)` }
+      : { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px`, transform: `translate(${el.offsetLeft}px, ${el.offsetTop}px)` }
   }
 
   let ro: ResizeObserver | undefined

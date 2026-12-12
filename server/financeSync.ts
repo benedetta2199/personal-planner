@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 import { credentialsFromEnv, fetchSheets, googleId, SheetsError, type FetchedSheets } from './googleSheets.js'
 import { appsScriptFromEnv } from './appsScript.js'
 import { importFinanceSheets } from '../src/modules/finance/domain/importer.js'
@@ -18,12 +18,6 @@ export interface SyncResult {
 
 const fail = (status: number, code: string, message: string): SyncResult => ({ status, body: { ok: false, code, message } })
 
-function safeEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a)
-  const bb = Buffer.from(b)
-  return ba.length === bb.length && timingSafeEqual(ba, bb)
-}
-
 /**
  * Logica dell'endpoint di sincronizzazione, indipendente dal runtime
  * (usata dalla funzione Vercel e dal dev server di Vite).
@@ -31,13 +25,8 @@ function safeEqual(a: string, b: string): boolean {
 export async function handleFinanceSync(req: SyncRequest): Promise<SyncResult> {
   if (req.method !== 'GET') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
 
-  const expected = req.env.APP_ACCESS_TOKEN?.trim()
-  if (expected) {
-    const provided = req.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-    if (!provided || !safeEqual(provided, expected)) {
-      return fail(401, 'unauthorized', 'Token di accesso mancante o non valido.')
-    }
-  }
+  const denied = checkAccess(req.env, req.authorization)
+  if (denied) return fail(denied.status, denied.code, denied.message)
 
   try {
     // Con il ponte Apps Script GOOGLE_SHEET_ID è facoltativo: vale il foglio a cui è collegato lo script.

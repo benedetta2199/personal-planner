@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 import { SheetsError } from './googleSheets.js'
 import { DriveError } from './googleDrive.js'
 import {
@@ -38,20 +38,10 @@ const fail = (status: number, code: string, message: string): PayrollSaveRespons
   body: { ok: false, code, message },
 })
 
-function safeEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a)
-  const right = Buffer.from(b)
-  return left.length === right.length && timingSafeEqual(left, right)
-}
-
 export async function handlePayrollSave(request: PayrollSaveRequest): Promise<PayrollSaveResponse> {
   if (request.method !== 'POST') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
-  const expectedToken = request.env.APP_ACCESS_TOKEN?.trim()
-  if (!expectedToken) return fail(503, 'token_not_configured', 'Configura APP_ACCESS_TOKEN prima di abilitare il salvataggio dei cedolini.')
-  const providedToken = request.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-  if (!providedToken || !safeEqual(providedToken, expectedToken)) {
-    return fail(401, 'unauthorized', 'Token di accesso mancante o non valido.')
-  }
+  const denied = checkAccess(request.env, request.authorization, 'Configura APP_ACCESS_TOKEN prima di abilitare il salvataggio dei cedolini.')
+  if (denied) return fail(denied.status, denied.code, denied.message)
 
   const body = request.body && typeof request.body === 'object'
     ? (request.body as { record?: unknown; pdf?: unknown; mode?: unknown; overwrite?: unknown })

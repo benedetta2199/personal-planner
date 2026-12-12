@@ -11,7 +11,7 @@ import { useLedgerStore } from '../../store/ledgerStore'
 import AccountCard from '../../components/AccountCard.vue'
 import { ACCOUNT_TYPE_LABEL } from '../../presentation'
 import { dashboardTabs } from '../../routes'
-import SubNav from '../../components/SubNav.vue'
+import UiTabNav from '@/core/ui/UiTabNav.vue'
 import RecentTransactions from '../../components/RecentTransactions.vue'
 
 const store = useFinanceStore()
@@ -128,7 +128,7 @@ const accountCount = computed(() => cards.value.length + others.value.length)
 
     <RecentTransactions v-if="showRecent" />
 
-    <SubNav :tabs="dashboardTabs" label="Sezioni della panoramica" />
+    <UiTabNav variant="secondary" :tabs="dashboardTabs" label="Sezioni della panoramica" />
     <AccountDialog :open="accountDialog" @close="accountDialog = false" />
 
     <RouterView />

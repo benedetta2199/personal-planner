@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { checkAccess } from './access.js'
 import { JWT } from 'google-auth-library'
 import { googleId, investmentCredentialsFromEnv, SheetsError } from './googleSheets.js'
 import { appsScriptFromEnv, type AppsScriptClient } from './appsScript.js'
@@ -66,12 +66,6 @@ export interface InvestmentsRequest {
 }
 
 const fail = (status: number, code: string, message: string) => ({ status, body: { ok: false as const, code, message } })
-
-function safeEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a)
-  const bb = Buffer.from(b)
-  return ba.length === bb.length && timingSafeEqual(ba, bb)
-}
 
 // ---- Conversione riga ⇄ strumento -------------------------------------------
 
@@ -351,13 +345,9 @@ function tableIO(req: InvestmentsRequest): TableIO {
 
 export async function handleInvestments(req: InvestmentsRequest): Promise<{ status: number; body: InvestmentsBody }> {
   if (!['GET', 'PUT', 'DELETE'].includes(req.method)) return fail(405, 'method_not_allowed', 'Metodo non consentito.')
-  const expected = req.env.APP_ACCESS_TOKEN?.trim()
-  const writing = req.method !== 'GET'
-  if (writing && !expected) return fail(503, 'token_not_configured', 'Configura APP_ACCESS_TOKEN per salvare gli investimenti sul Google Sheet.')
-  if (expected) {
-    const provided = req.authorization?.replace(/^Bearer\s+/i, '').trim() ?? ''
-    if (!provided || !safeEqual(provided, expected)) return fail(401, 'unauthorized', 'Token di accesso mancante o non valido.')
-  }
+  // Lettura libera se il server non ha un token; per scrivere serve sempre.
+  const denied = checkAccess(req.env, req.authorization, req.method !== 'GET' ? 'Configura APP_ACCESS_TOKEN per salvare gli investimenti sul Google Sheet.' : undefined)
+  if (denied) return fail(denied.status, denied.code, denied.message)
 
   try {
     const client = new InstrumentTable(tableIO(req))

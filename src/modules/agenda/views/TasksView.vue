@@ -50,7 +50,7 @@ const range = computed<[IsoDay, IsoDay]>(() => {
       return [startOfWeek(d), addDaysTo(startOfWeek(d), 6)]
     case 'month':
       return [startOfMonth(d), endOfMonth(d)]
-    case 'year':
+    default: // 'year'
       return [startOfYear(d), endOfYear(d)]
   }
 })
@@ -68,7 +68,7 @@ const label = computed(() => {
       return `${fmtDayMonth(a)} – ${fmtDayMonth(b)}`
     case 'month':
       return fmtMonthYear(a)
-    case 'year':
+    default: // 'year'
       return a.slice(0, 4)
   }
 })
@@ -157,8 +157,6 @@ const progress = computed(() => (plannedCount.value ? doneCount.value / plannedC
 <style scoped>
 .tk { display: flex; flex-direction: column; gap: var(--space-4); }
 .tk__bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tk__bar :deep(.seg) { background: var(--surface); }
-.tk__bar :deep(.seg__opt--on) { background: var(--ink); color: var(--brand); }
 .tk__progress { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 4px 10px; min-width: min(360px, 100%); }
 .tk__progress strong { font-size: 1.4rem; font-weight: 500; }
 .bar { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
