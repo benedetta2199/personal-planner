@@ -90,8 +90,12 @@ const ind = useSlidingIndicator(nav, '.tn__tab--on', () => route.fullPath, { und
 .tn--secondary .tn__tab--on { color: var(--text-primary); font-weight: 600; box-shadow: inset 0 -3px 0 var(--ink); }
 .tn--secondary.tn--ready .tn__tab--on { box-shadow: none; }
 
-@media (max-width: 600px) {
-  .tn--primary .tn__tab { padding: 8px 10px; }
+/* Mobile: il primo livello occupa tutta la riga, solo testo, come un controllo segmentato
+   (le icone farebbero uscire dallo schermo le ultime schede). */
+@media (max-width: 640px) {
+  .tn--primary { align-self: stretch; }
+  .tn--primary .tn__tab { flex: 1 0 auto; justify-content: center; padding: 9px 12px; }
+  .tn--primary .tn__tab :deep(svg) { display: none; }
   .tn--secondary { gap: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
 import type { AppModule } from '@/app/modules'
-import { financeRoutes, financeTabs } from './routes'
+import { dashboardTabs, financeRoutes, financeTabs, manageTabs } from './routes'
 
 export const financeModule: AppModule = {
   id: 'finance',
@@ -10,4 +10,11 @@ export const financeModule: AppModule = {
   status: 'active',
   routes: financeRoutes,
   sections: [...financeTabs, { name: 'finance-manage', label: 'Gestione', icon: 'gear' }],
+  // Mese → le pagine della Panoramica → Investimenti; la Gestione (ingranaggio) si sfoglia a parte.
+  swipe: [
+    financeTabs.flatMap((t) =>
+      t.name === 'finance-dashboard' ? dashboardTabs.map((d) => ({ name: d.name, label: d.label, group: t.label })) : [{ name: t.name, label: t.label }],
+    ),
+    manageTabs.map((t) => ({ name: t.name, label: t.label, group: 'Gestione' })),
+  ],
 }

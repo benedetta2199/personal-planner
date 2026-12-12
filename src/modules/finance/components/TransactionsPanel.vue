@@ -2,9 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
+import { usePeriodSwipe } from '@/core/gestures/swipe'
 import { formatMoney, todayIso, formatAmount } from '@/core/utils/format'
 import {
-  activeFilterCount, daysInMonth, defaultFilters, isSavebackOp, matchesFilters, toBase,
+  activeFilterCount, daysInMonth, defaultFilters, isSavebackOp, matchesFilters, shiftMonth, toBase,
   type FinanceDataset, type FinanceFilters, type Operation,
 } from '../domain'
 import TxRow from './TxRow.vue'
@@ -92,6 +93,10 @@ const selectedOps = computed(() => (selectedDay.value ? visible.value.filter((o)
 const selectedNet = computed(() => selectedOps.value.reduce((s, o) => s + signed(o), 0))
 /** Importo nelle celle: sempre con due decimali e la virgola (es. 1.250,00 · 12,50). */
 const compact = formatAmount
+
+/** Swipe sul calendario: mese successivo (a sinistra) o precedente (a destra), come sfogliarlo. */
+const calEl = ref<HTMLElement | null>(null)
+usePeriodSwipe(calEl, calEl, { prev: () => (month.value = shiftMonth(month.value, -1)), next: () => (month.value = shiftMonth(month.value, 1)) })
 </script>
 
 <template>
@@ -149,7 +154,7 @@ const compact = formatAmount
 
     <!-- Calendario ------------------------------------------------------>
     <div v-else class="tp__cal">
-      <div class="cal" role="grid" aria-label="Calendario del mese">
+      <div ref="calEl" class="cal" role="grid" aria-label="Calendario del mese">
         <div v-for="w in WEEKDAYS" :key="w" class="cal__wd" role="columnheader">{{ w }}</div>
         <template v-for="(c, i) in cells" :key="c ? c.date : `e${i}`">
           <div v-if="!c" class="cal__cell cal__cell--empty" aria-hidden="true" />
@@ -173,6 +178,7 @@ const compact = formatAmount
       </div>
       <p class="muted small cal__hint">
         <span class="pos">+ entrate</span> · <span class="neg">− uscite</span>. Tocca un giorno per vederne i movimenti: il pulsante + aggiungerà la voce in quella data (doppio clic per aggiungere subito).
+        <span class="tp__touch">Scorri il calendario per cambiare mese.</span>
       </p>
       <section v-if="selectedDay" class="tp__day tp__selected">
         <header class="tp__dayhead tp__dayhead--sel">
@@ -209,6 +215,7 @@ const compact = formatAmount
 .tp__selected { margin-top: 6px; padding: 14px 10px 8px; border-radius: 18px; background: var(--surface-2); }
 .tp__none { padding: 6px; }
 
+.tp__cal { overflow-x: clip; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .cal__wd { text-align: center; font-size: 0.75rem; color: var(--text-muted); padding-bottom: 2px; }
 .cal__cell {
@@ -228,6 +235,8 @@ const compact = formatAmount
 .cal__out { color: var(--negative); }
 .cal__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); margin-top: 4px; }
 .cal__hint { margin-top: 6px; }
+.tp__touch { display: none; }
+@media (pointer: coarse) { .tp__touch { display: inline; } }
 @media (max-width: 600px) {
   .tp__switch span { display: none; }
   .cal { gap: 3px; }

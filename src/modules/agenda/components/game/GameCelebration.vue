@@ -100,5 +100,6 @@ const confetti = Array.from({ length: 36 }, (_, i) => ({
 .gc-enter-active, .gc-leave-active { transition: opacity 0.25s, transform 0.25s; }
 .gc-enter-from, .gc-leave-to { opacity: 0; transform: translateY(16px) scale(0.96); }
 @media (max-width: 760px) { .gc { bottom: 96px; right: 16px; } }
+@media (max-width: 640px) { .gc { bottom: var(--tabbar-top); } }
 @media (prefers-reduced-motion: reduce) { .gc__confetti { display: none; } .gc__emoji { animation: none; } }
 </style>

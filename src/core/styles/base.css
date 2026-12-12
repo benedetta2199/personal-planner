@@ -119,6 +119,11 @@ select.input { padding-right: 28px; }
 textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 @media (max-width: 600px) { .panel { padding: 18px 16px; border-radius: 22px; } }
 
+/* Durante uno swipe (core/gestures/swipe.ts) il dito non seleziona testo. */
+html.is-swiping, html.is-swiping * { -webkit-user-select: none; user-select: none; }
+/* Mobile: con un pannello aperto la pagina sotto non scorre. */
+@media (max-width: 640px) { html:has(dialog:modal) { overflow: hidden; } }
+
 /* Pannelli a comparsa di Reka UI (calendario, colori, emoji): sempre sopra a campi e contenuti. */
 [data-reka-popper-content-wrapper] { z-index: 1000 !important; }
 

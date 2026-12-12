@@ -18,7 +18,7 @@ browser (Vue 3 + Pinia, PWA)
 | Cartella | Contenuto |
 |---|---|
 | `src/app/` | struttura dell'app: router, login, navigazione (`shell/`), avvio della sincronizzazione (`sync/`) |
-| `src/core/` | componenti UI (`ui/`), stili e token di design, utilità, database (`db/`: client e motore di sincronizzazione) |
+| `src/core/` | componenti UI (`ui/`), gesti con il dito (`gestures/`), stili e token di design, utilità, database (`db/`: client e motore di sincronizzazione) |
 | `src/modules/<modulo>/` | un modulo per cartella: `domain/` (logica pura e testata), `data/`, `store/`, `components/`, `views/` |
 | `api/` | funzioni serverless di Vercel, una per file: solo l'aggancio al gestore in `server/` |
 | `server/` | gestori delle API indipendenti dal runtime (`vercel.ts` li adatta), con i loro test |
@@ -108,6 +108,23 @@ Le letture una tantum dei fogli (`/api/planner/legacy`, `/api/finance/legacy`, `
 e i lettori in `server/` che usano) si potranno eliminare quando tutti i dispositivi avranno aperto la
 nuova versione.
 
+## Su mobile
+
+Sotto i 640px la navigazione passa alla barra flottante in basso e le finestre diventano pannelli che
+salgono dal basso (si chiudono anche trascinandoli giù dalla maniglia). Gli swipe orizzontali seguono
+una sola regola, dall'elemento più interno a quello più esterno (`src/core/gestures/swipe.ts`):
+
+| Dove si trascina | Verso sinistra | Verso destra |
+|---|---|---|
+| un task (`OccurrenceRow`) | come sul contenuto | segna fatto / di nuovo da fare |
+| un calendario o un selettore «‹ periodo ›» | periodo successivo | periodo precedente |
+| il resto del contenuto | pagina successiva | pagina precedente |
+
+L'ordine delle pagine è quello dei menu: Home, poi le pagine di ogni modulo (campo `swipe` di
+`AppModule`, vedi `src/app/shell/swipePages.ts`). Non partono swipe da campi di testo, grafici,
+elementi con `data-no-swipe`, barre che scorrono in orizzontale né dai bordi dello schermo (lasciati
+al gesto «indietro» del telefono).
+
 ## Aggiungere…
 
 - **un endpoint:** il gestore in `server/<nome>.ts` (riceve `{ method, authorization, env, query, body }`
@@ -115,6 +132,9 @@ nuova versione.
   In locale funziona subito, senza registrarlo da nessuna parte.
 - **un modulo:** la cartella `src/modules/<nome>/` con un `AppModule` esportato da `index.ts`,
   registrato in `src/app/modules.ts`: barra laterale, barra mobile e route si generano da lì.
+  Con il campo `swipe` le sue pagine si sfogliano con il dito.
+- **uno swipe:** `useSwipe` (o `usePeriodSwipe` per cambiare periodo) da `src/core/gestures/swipe.ts`;
+  la zona dichiara le direzioni che gestisce, le altre passano alla zona che la contiene.
 - **un menu di pagina:** `UiTabNav` (primo livello con icone, `variant="secondary"` per le pagine
   di una sezione). Per scegliere una vista dentro la pagina c'è `UiSegmented`.
 

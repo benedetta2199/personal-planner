@@ -37,7 +37,7 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
       <RouterLink :to="{ name: 'agenda-calendar' }" class="ag__icon" :class="{ 'ag__icon--on': onCalendar }" title="Calendario" aria-label="Apri il calendario">
         <UiIcon name="calendar" :size="19" />
       </RouterLink>
-      <AgendaAddMenu />
+      <AgendaAddMenu class="ag__add" />
     </UiPageHeader>
     <GameBar />
     <div class="ag__nav">
@@ -64,4 +64,6 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
 .ag__icon:hover { background: var(--brand-soft); color: var(--on-brand); text-decoration: none; }
 .ag__icon--on { background: var(--brand); color: var(--on-brand); }
 .ag__icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Mobile: si aggiunge con il «+» al centro della barra in basso, che apre le stesse scelte. */
+@media (max-width: 640px) { .ag .ag__add { display: none; } }
 </style>

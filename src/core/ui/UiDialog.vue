@@ -1,18 +1,70 @@
 <script setup lang="ts">
-/** Finestra modale accessibile basata su <dialog> (focus trap ed Esc nativi). */
-import { onBeforeUnmount, ref, watch } from 'vue'
+/**
+ * Finestra modale accessibile basata su <dialog> (focus trap ed Esc nativi).
+ * Su mobile è un pannello che sale dal basso e si chiude anche trascinandolo giù dalla maniglia
+ * o dal titolo. Chiudendosi esce con una breve animazione (subito, con il movimento ridotto).
+ */
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import UiButton from './UiButton.vue'
+import { createSwipeTracker, rubberBand, type SwipeTracker } from '../gestures/swipeTracker'
+import { prefersReducedMotion, release } from '../gestures/motion'
 
 const props = defineProps<{ open: boolean; title: string; width?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const el = ref<HTMLDialogElement | null>(null)
 
+/** Stesso punto di passaggio del layout mobile dell'app (App.vue). */
+const isSheet = () => typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches
+const OUT = 'dlg-out'
+const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)'
+
+// ---- Apertura e chiusura ------------------------------------------------------------
+let closing: Animation | null = null
+/** Già portato fuori dallo schermo con il dito: si chiude senza altre animazioni. */
+let dismissed = false
+
+function stopOut(d: HTMLDialogElement) {
+  for (const a of d.getAnimations()) if (a.id === OUT) a.cancel()
+  closing = null
+}
+function finishClose(d: HTMLDialogElement) {
+  if (d.open) d.close()
+  stopOut(d)
+  d.style.transform = ''
+}
+function closeAnimated(d: HTMLDialogElement) {
+  if (dismissed || prefersReducedMotion()) {
+    dismissed = false
+    return finishClose(d)
+  }
+  const sheet = isSheet()
+  const from = d.style.transform || 'none'
+  d.style.transform = ''
+  const duration = sheet ? 240 : 150
+  const frames = sheet
+    ? [{ transform: from }, { transform: 'translateY(100%)' }]
+    : [{ opacity: 1, transform: from }, { opacity: 0, transform: 'translateY(8px) scale(0.98)' }]
+  const anim = d.animate(frames, { id: OUT, duration, easing: EASE_IN, fill: 'forwards' })
+  try {
+    d.animate([{ opacity: 1 }, { opacity: 0 }], { id: OUT, duration, fill: 'forwards', pseudoElement: '::backdrop' })
+  } catch {
+    /* animazione dello sfondo non supportata: sparisce alla chiusura */
+  }
+  closing = anim
+  anim.onfinish = () => {
+    if (closing === anim && !props.open) finishClose(d)
+  }
+}
+
 watch(
   () => [props.open, el.value] as const,
   ([open, d]) => {
     if (!d) return
-    if (open && !d.open) d.showModal()
-    else if (!open && d.open) d.close()
+    if (open) {
+      // Riaperta mentre stava uscendo: torna com'era.
+      if (closing) stopOut(d)
+      if (!d.open) d.showModal()
+    } else if (d.open && !closing) closeAnimated(d)
   },
   { immediate: true },
 )
@@ -39,15 +91,67 @@ function onCancel() {
 function onClick(e: MouseEvent) {
   if (e.target === el.value) emit('close')
 }
+
+// ---- Pannello dal basso: trascinamento verso il basso per chiudere ------------------
+let drag: { id: number; tracker: SwipeTracker } | null = null
+
+function onGrabDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse' || !isSheet() || drag) return
+  // Il pulsante di chiusura resta un pulsante.
+  if ((e.target as Element).closest('button, a, input, select, textarea')) return
+  drag = { id: e.pointerId, tracker: createSwipeTracker({ x: e.clientX, y: e.clientY, t: e.timeStamp }) }
+  ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+}
+function onGrabMove(e: PointerEvent) {
+  const d = el.value
+  if (!drag || e.pointerId !== drag.id || !d) return
+  const axis = drag.tracker.move({ x: e.clientX, y: e.clientY, t: e.timeStamp })
+  if (axis !== 'y') return
+  const dy = drag.tracker.dy
+  // Verso l'alto solo un accenno di resistenza: il pannello è già aperto del tutto.
+  d.style.transform = `translateY(${dy > 0 ? dy : rubberBand(dy, 14)}px)`
+}
+function onGrabEnd(e: PointerEvent) {
+  const d = el.value
+  if (!drag || e.pointerId !== drag.id) return
+  const t = drag.tracker
+  drag = null
+  if (!d || t.axis !== 'y') return
+  if (e.type === 'pointerup' && t.commits(Math.min(140, d.offsetHeight * 0.3), 1, 'y')) dismiss(d)
+  else void release(d)
+}
+function dismiss(d: HTMLDialogElement) {
+  const from = d.style.transform || 'none'
+  d.style.transform = ''
+  const anim = d.animate([{ transform: from }, { transform: 'translateY(100%)' }], { id: OUT, duration: 200, easing: EASE_IN, fill: 'forwards' })
+  closing = anim
+  anim.onfinish = async () => {
+    if (closing !== anim) return
+    closing = null
+    dismissed = true
+    emit('close')
+    await nextTick()
+    // La pagina ha tenuto aperta la finestra (es. un salvataggio in corso): il pannello risale.
+    if (props.open && d.open) {
+      dismissed = false
+      stopOut(d)
+      d.style.transform = 'translateY(100%)'
+      void release(d)
+    }
+  }
+}
 </script>
 
 <template>
   <dialog ref="el" class="dlg" :style="{ '--dlg-w': `${width ?? 520}px` }" :aria-label="title" @cancel.prevent="onCancel" @keydown.capture="onKeydownCapture" @click="onClick">
     <div class="dlg__box">
-      <header class="dlg__head">
-        <h2>{{ title }}</h2>
-        <UiButton variant="ghost" size="sm" icon="close" aria-label="Chiudi" @click="emit('close')" />
-      </header>
+      <div class="dlg__top" @pointerdown="onGrabDown" @pointermove="onGrabMove" @pointerup="onGrabEnd" @pointercancel="onGrabEnd">
+        <span class="dlg__grab" aria-hidden="true" />
+        <header class="dlg__head">
+          <h2>{{ title }}</h2>
+          <UiButton variant="ghost" size="sm" icon="close" aria-label="Chiudi" @click="emit('close')" />
+        </header>
+      </div>
       <div class="dlg__body"><slot /></div>
       <footer v-if="$slots.footer" class="dlg__foot"><slot name="footer" /></footer>
     </div>
@@ -70,10 +174,30 @@ function onClick(e: MouseEvent) {
 .dlg[open]::backdrop { animation: dlg-fade 0.22s ease-out; }
 @keyframes dlg-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
 @keyframes dlg-fade { from { opacity: 0; } }
-@media (max-width: 600px) { @keyframes dlg-in { from { opacity: 0; transform: translateY(40px); } } }
 .dlg__box { display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
+.dlg__grab { display: none; }
 .dlg__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 22px 8px; }
 .dlg__head h2 { font-size: 1.25rem; }
-.dlg__body { padding: 8px 22px 16px; overflow-y: auto; }
+.dlg__body { padding: 8px 22px 16px; overflow-y: auto; overscroll-behavior: contain; }
 .dlg__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+
+/* Mobile: pannello a tutta larghezza agganciato al fondo, con la maniglia per trascinarlo giù. */
+@media (max-width: 640px) {
+  .dlg {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: 28px 28px 0 0;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+    box-shadow: 0 -8px 40px rgba(23, 34, 32, 0.18);
+  }
+  .dlg[open] { animation: dlg-sheet-in 0.42s cubic-bezier(0.32, 0.72, 0, 1); }
+  .dlg__box { max-height: calc(100dvh - env(safe-area-inset-top) - 12px); padding-bottom: env(safe-area-inset-bottom); }
+  .dlg__top { touch-action: none; }
+  .dlg__grab { display: block; width: 38px; height: 5px; margin: 8px auto 0; border-radius: 999px; background: var(--border-strong); }
+  .dlg__head { padding: 10px 18px 6px; }
+  .dlg__body { padding: 8px 18px 16px; }
+  .dlg__foot { padding: 12px 18px 16px; }
+}
+@keyframes dlg-sheet-in { from { transform: translateY(100%); } }
 </style>

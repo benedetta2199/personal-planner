@@ -125,7 +125,8 @@ usePrimaryAction({ label: 'Aggiungi voce', run: () => void router.push({ name: '
   .fin__long { display: none; }
   .fin__short { display: inline; }
   .fin__sr { display: block; }
-        .fin__actions :deep(.btn--primary) { width: 40px; padding: 0; gap: 0; }
+  .fin__actions :deep(.btn--primary) { width: 40px; padding: 0; gap: 0; }
+  .fin__navrow > .tn { flex: 1 1 auto; }
   .fin__gear { width: 42px; height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) { .fin__gear :deep(svg) { transition: none; } }

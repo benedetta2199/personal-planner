@@ -1,6 +1,6 @@
 import type { AppModule } from '@/app/modules'
 import type { RouteRecordRaw } from 'vue-router'
-import { agendaSections } from './sections'
+import { agendaSections, agendaTabs } from './sections'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -35,4 +35,6 @@ export const agendaModule: AppModule = {
   status: 'active',
   routes,
   sections: agendaSections,
+  // Tutte le pagine delle quattro schede, nell'ordine delle schede e delle sotto-schede.
+  swipe: [agendaTabs.flatMap((t) => t.pages.map((p) => ({ name: p.name, label: p.label, group: t.pages.length > 1 ? t.label : undefined })))],
 }

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
- * Barra di navigazione in basso (solo mobile). Cinque posti uguali: Home, moduli ai lati,
- * «Aggiungi» al centro e «Altro» (salvataggi, esportazioni, uscita). Ogni pulsante ha la stessa
- * struttura (icona dentro una pillola + etichetta), così la barra resta regolare.
+ * Barra di navigazione in basso (solo mobile), flottante e traslucida. Cinque posti uguali: Home,
+ * moduli ai lati, «Aggiungi» al centro e «Altro» (salvataggi, esportazioni, uscita). Ogni pulsante ha
+ * la stessa struttura (icona dentro una pillola + etichetta), così la barra resta regolare; la pillola
+ * chiara della pagina attiva scivola da una voce all'altra (anche quando si cambia pagina con lo swipe).
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
+import { useSlidingIndicator } from '@/core/ui/slidingIndicator'
 import { currentPrimaryAction, type PrimaryAction, type PrimaryMenuItem } from '@/core/ui/primaryAction'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { modules } from '../modules'
@@ -22,6 +24,9 @@ const logout = useLogout()
 /** Il primo modulo a sinistra di «Aggiungi», gli altri a destra. */
 const left = modules.slice(0, 1)
 const right = modules.slice(1)
+
+const nav = ref<HTMLElement | null>(null)
+const ind = useSlidingIndicator(nav, '.tb__item--on .tb__icon', () => route.fullPath)
 
 // ---- «Aggiungi» -------------------------------------------------------------
 const go = (name: string) => () => void router.push({ name, query: { nuovo: '1' } })
@@ -84,7 +89,8 @@ function logoutFromMenu() {
 
 <template>
   <div class="tbr">
-    <nav class="tb" aria-label="Navigazione principale">
+    <nav ref="nav" class="tb" :class="{ 'tb--ready': ind.style.value }" aria-label="Navigazione principale">
+      <span v-if="ind.style.value" class="tb__ind" :class="{ 'tb__ind--anim': ind.animate.value }" :style="ind.style.value" aria-hidden="true" />
       <RouterLink to="/" class="tb__item" exact-active-class="tb__item--on">
         <span class="tb__icon"><UiIcon name="home" :size="22" /></span>
         <span class="tb__label">Home</span>
@@ -113,7 +119,7 @@ function logoutFromMenu() {
       <button
         type="button"
         class="tb__item"
-        :class="{ 'tb__item--on': open === 'more' }"
+        :class="{ 'tb__item--pressed': open === 'more' }"
         aria-haspopup="menu"
         :aria-expanded="open === 'more'"
         aria-controls="tb-more"
@@ -164,11 +170,19 @@ function logoutFromMenu() {
 
 <style scoped>
 .tb {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  position: fixed; left: 10px; right: 10px; bottom: var(--tabbar-bottom); z-index: 50;
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-  background: var(--surface); border-top: 1px solid var(--border);
+  padding: 7px 2px 6px; border-radius: 28px;
+  /* Vetro smerigliato: il contenuto scorre sotto la barra, sfocato. */
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: saturate(1.8) blur(20px);
+  backdrop-filter: saturate(1.8) blur(20px);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 40%, transparent);
+  box-shadow: 0 12px 32px rgba(23, 34, 32, 0.16), 0 1px 3px rgba(23, 34, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
+/* Pillola della pagina attiva: scorre sotto le icone (vedi core/ui/slidingIndicator.ts). */
+.tb__ind { position: absolute; top: 0; left: 0; border-radius: 999px; background: var(--brand-soft); pointer-events: none; }
+.tb__ind--anim { transition: transform 0.45s var(--ease-spring), width 0.45s var(--ease-spring), height 0.45s var(--ease-spring); }
 .tb__item {
   display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 2px 0;
   border: 0; background: none; font: inherit; color: var(--text-secondary); cursor: pointer;
@@ -185,9 +199,10 @@ function logoutFromMenu() {
 .tb__item:focus-visible .tb__icon { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Pagina o menu attivo: pillola chiara dietro l'icona, etichetta più scura. */
-.tb__item--on { color: var(--text-primary); }
-.tb__item--on .tb__icon { background: var(--brand-soft); color: var(--on-brand); }
-.tb__item--on .tb__label { font-weight: 650; }
+.tb__item--on, .tb__item--pressed { color: var(--text-primary); }
+.tb__item--on .tb__icon, .tb__item--pressed .tb__icon { background: var(--brand-soft); color: var(--on-brand); }
+.tb--ready .tb__item--on .tb__icon { background: transparent; }
+.tb__item--on .tb__label, .tb__item--pressed .tb__label { font-weight: 650; }
 /* «Aggiungi»: stessa forma degli altri, pillola scura perché è l'azione principale. */
 .tb__item--add { color: var(--text-primary); }
 .tb__item--add .tb__icon { background: var(--ink); color: var(--brand); }
@@ -198,7 +213,7 @@ function logoutFromMenu() {
 /* Menu a comparsa sopra la barra: stessa forma per «Aggiungi» e «Altro». */
 .tbm-backdrop { position: fixed; inset: 0; z-index: 48; background: rgba(23, 34, 32, 0.25); backdrop-filter: blur(2px); animation: tbm-fade 0.2s ease-out; }
 .tbm {
-  position: fixed; z-index: 51; bottom: calc(76px + env(safe-area-inset-bottom));
+  position: fixed; z-index: 51; bottom: var(--tabbar-top);
   display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 20px;
   background: var(--surface); box-shadow: 0 12px 32px rgba(23, 34, 32, 0.2);
   animation: tbm-in 0.3s var(--ease-spring);
@@ -239,7 +254,7 @@ function logoutFromMenu() {
 @keyframes tbm-item-in { from { opacity: 0; translate: 0 8px; } }
 @keyframes tb-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .tb__icon, .tb__item--add :deep(svg) { transition: none; }
+  .tb__icon, .tb__item--add :deep(svg), .tb__ind--anim { transition: none; }
   .tbm, .tbm__item, .tbm-backdrop { animation: none; }
   .spin { animation: none; }
 }

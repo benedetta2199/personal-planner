@@ -2,6 +2,7 @@
 /** Calendario mensile: task, eventi (barre che attraversano i giorni), tappe degli obiettivi e dettaglio del giorno scelto. */
 import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
+import { usePeriodSwipe } from '@/core/gestures/swipe'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import {
   addDaysTo,
@@ -97,6 +98,11 @@ function pick(d: IsoDay) {
   selected.value = d
   if (!inMonth(d)) month.value = startOfMonth(d)
 }
+/** Swipe sul calendario: mese successivo (a sinistra) o precedente (a destra). */
+const mainEl = ref<HTMLElement | null>(null)
+const gridEl = ref<HTMLElement | null>(null)
+usePeriodSwipe(mainEl, gridEl, { prev: () => shift(-1), next: () => shift(1) })
+
 /** Frecce della tastiera per muoversi tra i giorni. */
 function onKey(e: KeyboardEvent) {
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
@@ -139,7 +145,7 @@ const MAX_CHIPS = 3
 <template>
   <div class="cal">
     <div class="cal__layout">
-      <section class="panel cal__main">
+      <section ref="mainEl" class="panel cal__main">
         <header class="cal__head">
           <div class="cal__title">
             <h2>{{ fmtMonthYear(month) }}</h2>
@@ -155,7 +161,7 @@ const MAX_CHIPS = 3
           </div>
         </header>
 
-        <div class="cal__grid" role="grid" :aria-label="fmtMonthYear(month)" @keydown="onKey">
+        <div ref="gridEl" class="cal__grid" role="grid" :aria-label="fmtMonthYear(month)" @keydown="onKey">
           <div v-for="(d, i) in WEEKDAY_SHORT" :key="d" class="cal__wd" :class="{ we: i >= 5 }" role="columnheader">{{ d }}</div>
           <template v-for="w in weeks" :key="w[0]">
             <button
@@ -366,6 +372,8 @@ const MAX_CHIPS = 3
 .cd__empty span { font-size: 2rem; }
 .cd__empty p { margin: 6px 0 0; }
 
+/* Il calendario trascinato dal dito non esce dal pannello. */
+.cal__main { overflow-x: clip; }
 @media (max-width: 1100px) { .cal__layout { grid-template-columns: minmax(0, 1fr); } .cal__detail { position: static; } }
 @media (max-width: 700px) {
   .cal__main { padding: 12px; }

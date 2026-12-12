@@ -3,6 +3,14 @@ import type { IconName } from '@/core/ui/icons'
 import { financeModule } from '@/modules/finance'
 import { agendaModule } from '@/modules/agenda'
 
+/** Una pagina nella fila dello swipe: nome della route, etichetta e scheda che la raccoglie. */
+export interface SwipePage {
+  name: string
+  label: string
+  /** Scheda di primo livello che contiene la pagina (es. «Panoramica» per «Annuale»). */
+  group?: string
+}
+
 /**
  * Contratto di un modulo della piattaforma. Per aggiungere un modulo:
  * 1. crea `src/modules/<nome>/` con domain/, data/, store/, components/, views/
@@ -19,6 +27,12 @@ export interface AppModule {
   routes?: RouteRecordRaw[]
   /** Sezioni raggiungibili direttamente dal sottomenu della barra laterale (nome della route). */
   sections?: { name: string; label: string; icon: IconName; group?: string }[]
+  /**
+   * Pagine che si sfogliano con lo swipe su mobile, nell'ordine in cui compaiono nei menu.
+   * La prima fila continua quella della Home e degli altri moduli (come la barra in basso);
+   * le altre (es. Gestione) restano a sé.
+   */
+  swipe?: SwipePage[][]
 }
 
 const planned = (id: string, label: string, icon: IconName, description: string): AppModule => ({

@@ -37,6 +37,6 @@ const { needRefresh, updateServiceWorker } = useRegisterSW({
 .upd__actions { display: flex; gap: 6px; margin-left: auto; }
 @keyframes upd-in { from { opacity: 0; translate: 0 16px; } }
 /* Su mobile sopra la barra di navigazione */
-@media (max-width: 640px) { .upd { left: 16px; right: 16px; bottom: calc(88px + env(safe-area-inset-bottom)); } }
+@media (max-width: 640px) { .upd { left: 16px; right: 16px; bottom: var(--tabbar-top); } }
 @media (prefers-reduced-motion: reduce) { .upd { animation: none; } }
 </style>

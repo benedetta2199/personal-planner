@@ -12,7 +12,9 @@ import { readJson, writeJson } from '@/core/utils/storage'
 import AppSidebar from './shell/AppSidebar.vue'
 import AppTabBar from './shell/AppTabBar.vue'
 import AppUpdate from './shell/AppUpdate.vue'
+import AppSwipeHint from './shell/AppSwipeHint.vue'
 import { useSyncStatus } from './shell/useSyncStatus'
+import { usePageSwipe } from './shell/usePageSwipe'
 import { startDbSync } from './sync/dbSync'
 import { refresh } from '@/core/db/tableSync'
 import { useAuthStore } from './auth/authStore'
@@ -50,6 +52,11 @@ const SIDE_KEY = 'gp.sidebar.collapsed'
 const collapsed = ref(readJson<boolean>(SIDE_KEY) === true)
 watch(collapsed, (v) => writeJson(SIDE_KEY, v))
 
+/** Swipe sul contenuto: pagina accanto (vedi shell/usePageSwipe.ts). */
+const mainEl = ref<HTMLElement | null>(null)
+const pageEl = ref<HTMLElement | null>(null)
+const swipeHint = usePageSwipe(mainEl, pageEl)
+
 /** Pagine pubbliche (login): senza navigazione. */
 const isPublic = computed(() => !!route.meta.public)
 /** Modifiche rifiutate o non inviabili (senza rete basta l'indicatore). */
@@ -60,7 +67,7 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
   <RouterView v-if="isPublic" />
   <div v-else class="shell" :class="{ 'shell--collapsed': collapsed }">
     <AppSidebar v-model:collapsed="collapsed" class="shell__side" />
-    <main class="main">
+    <main ref="mainEl" class="main">
       <UiAlert v-if="fatal" tone="critical" title="Si è verificato un errore imprevisto">
         {{ fatal }}
         <template #actions><UiButton size="sm" icon="refresh" @click="reload">Ricarica</UiButton></template>
@@ -74,21 +81,33 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
           {{ status.message }} Restano su questo dispositivo e verranno inviate appena possibile.
           <template #actions><UiButton size="sm" icon="refresh" @click="saveNow()">Riprova</UiButton></template>
         </UiAlert>
-        <RouterView />
+        <div ref="pageEl" class="page"><RouterView /></div>
       </template>
     </main>
     <AppTabBar class="shell__tabbar" />
+    <AppSwipeHint :hint="swipeHint" />
   </div>
   <UiConfirmHost />
   <AppUpdate />
 </template>
 
 <style scoped>
-.shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; transition: grid-template-columns 0.2s ease; }
+.shell {
+  display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; transition: grid-template-columns 0.2s ease;
+  /* iPhone in orizzontale: niente contenuti sotto la tacca (viewport-fit=cover in index.html). */
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+}
 .shell--collapsed { grid-template-columns: 68px minmax(0, 1fr); }
 .shell__tabbar { display: none; }
 .shell__alert { margin-bottom: var(--space-5); }
-.main { padding: 36px 40px 48px; max-width: 1520px; width: 100%; min-width: 0; }
+.main {
+  padding: 36px 40px 48px; max-width: 1520px; width: 100%; min-width: 0;
+  /* Lo scorrimento verticale resta al browser; quello orizzontale è dello swipe tra pagine. */
+  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
+  /* Il contenuto spostato dal dito non allarga la pagina. */
+  overflow-x: clip;
+}
 
 /* Tablet: barra laterale a sole icone */
 @media (max-width: 1024px) {
@@ -100,6 +119,6 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
   .shell, .shell--collapsed { grid-template-columns: minmax(0, 1fr); }
   .shell__side { display: none; }
   .shell__tabbar { display: contents; }
-  .main { padding: 22px 16px calc(92px + env(safe-area-inset-bottom)); }
+  .main { padding: calc(18px + env(safe-area-inset-top)) 16px calc(var(--tabbar-top) + 16px); }
 }
 </style>

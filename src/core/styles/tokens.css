@@ -98,4 +98,8 @@
 
   --sidebar-w: 232px;
   --header-h: 60px;
+  /* Mobile: distanza dal fondo dello schermo sopra la quale stanno gli elementi fissi
+     (la barra di navigazione flottante è alta circa 68px e sta sopra la zona del gesto «home»). */
+  --tabbar-bottom: max(10px, env(safe-area-inset-bottom));
+  --tabbar-top: calc(var(--tabbar-bottom) + 78px);
 }
