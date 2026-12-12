@@ -67,12 +67,6 @@ export interface PayrollExistingRow {
   savedAt: string | null
 }
 
-export interface PayrollCheckOutcome {
-  exists: boolean
-  existing: PayrollExistingRow | null
-  sheetUrl: string
-}
-
 /** Salvataggio rifiutato perché la riga esiste già e non è stata chiesta la sovrascrittura. */
 export class PayrollDuplicateError extends PayrollSheetError {
   constructor(
@@ -94,6 +88,8 @@ export interface PayrollSaveOutcome {
   sheetUrl: string
   pdf: 'uploaded' | 'existing' | 'skipped'
   pdfUrl: string | null
+  /** ID del PDF su Drive (salvato nel database insieme al link). */
+  pdfFileId: string | null
 }
 
 type Cell = string | number
@@ -277,30 +273,6 @@ function sheetNumber(value: unknown): number | null {
 }
 
 /** Cedolino ordinario del mese prima, letto dal foglio (stesso anno). */
-export interface PreviousPayrollRow {
-  row: number
-  year: number
-  month: number
-  details: Record<string, number>
-}
-
-/** Cerca nelle righe del foglio il cedolino ordinario del mese precedente a `record`. */
-export function findPreviousRow(rows: unknown[][], record: Pick<PayrollRecord, 'year' | 'month'>): PreviousPayrollRow | null {
-  if (!record.year || !record.month || record.month === 1) return null
-  const columns = headerColumns(rows)
-  if (!columns.has('anno') || !columns.has('mese')) return null
-  const target = { year: record.year, month: record.month - 1, type: 'Normale' } as PayrollRecord
-  const index = rows.findIndex((row, i) => i > 0 && matchesRecord(row, columns, target))
-  if (index < 1) return null
-  const details: Record<string, number> = {}
-  for (const [key, i] of columns) {
-    const column = DETAIL_COLUMNS.get(key)
-    const parsed = column ? sheetNumber(rows[index][i]) : null
-    if (column && parsed !== null) details[column] = parsed
-  }
-  return { row: index + 1, year: target.year!, month: target.month!, details }
-}
-
 export function describeExistingRow(rows: unknown[][], index: number, match: 'period' | 'pdf'): PayrollExistingRow {
   const columns = headerColumns(rows)
   const row = rows[index] ?? []
@@ -505,31 +477,6 @@ async function openPayrollSheet(env: Record<string, string | undefined>, record:
   return { storage, yearFolder, sheet }
 }
 
-/** Il cedolino è già nel foglio? (stesso anno/mese/tipo o stesso PDF). Non scrive nulla nel foglio. */
-export async function checkPayroll(env: Record<string, string | undefined>, record: PayrollRecord): Promise<PayrollCheckOutcome> {
-  const { storage, sheet } = await openPayrollSheet(env, record)
-  const { rows } = await storage.readFirstTab(sheet.id)
-  const { index, match } = findExistingRowIndex(rows, record)
-  const existing = index >= 1 ? describeExistingRow(rows, index, match) : null
-  return { exists: Boolean(existing), existing, sheetUrl: sheet.url }
-}
-
-export interface PreviousPayrollOutcome {
-  previous: PreviousPayrollRow | null
-  sheetUrl: string
-}
-
-/**
- * Cedolino ordinario del mese precedente, per la verifica. Gennaio non viene cercato:
- * starebbe nel foglio dell'anno prima, che non si vuole creare solo per leggerlo.
- */
-export async function findPreviousPayroll(env: Record<string, string | undefined>, record: PayrollRecord): Promise<PreviousPayrollOutcome> {
-  const { storage, sheet } = await openPayrollSheet(env, record)
-  if (record.month === 1) return { previous: null, sheetUrl: sheet.url }
-  const { rows } = await storage.readFirstTab(sheet.id)
-  return { previous: findPreviousRow(rows, record), sheetUrl: sheet.url }
-}
-
 export interface SavePayrollOptions {
   /** true = aggiorna la riga se il cedolino è già presente; altrimenti il salvataggio viene rifiutato. */
   overwrite?: boolean
@@ -550,14 +497,100 @@ export async function savePayroll(
 
   let pdfStatus: PayrollSaveOutcome['pdf'] = 'skipped'
   let pdfUrl: string | null = null
+  let pdfFileId: string | null = null
   if (pdf) {
     const stored = await storePdf(storage, yearFolder.id, pdf, record.sourceHash)
     pdfStatus = stored.status
     pdfUrl = stored.file.url
+    pdfFileId = stored.file.id
   }
 
   const action = await upsertRow(storage, sheet.id, record, pdfUrl, table)
-  return { action, sheetUrl: sheet.url, pdf: pdfStatus, pdfUrl }
+  return { action, sheetUrl: sheet.url, pdf: pdfStatus, pdfUrl, pdfFileId }
+}
+
+// ---- Lettura delle righe (importazione dello storico nel database) -------------------
+
+/** Cedolino letto da una riga del foglio busta_paga_<anno>. */
+export interface LegacyPayslip {
+  record: PayrollRecord
+  pdfUrl: string | null
+  savedAt: string | null
+}
+
+/** Colonna normalizzata → campo del cedolino (importi in euro nel foglio, in centesimi nell'app). */
+const FIELD_COLUMNS: Record<string, { field: keyof PayrollRecord; cents: boolean }> = {
+  pagabase: { field: 'basePay', cents: true },
+  orelavorate: { field: 'hoursWorked', cents: false },
+  contributoivsbase: { field: 'inpsTaxable', cents: true },
+  imponibileinps: { field: 'inpsTaxable', cents: true },
+  irpefimponibilebase: { field: 'irpefTaxable', cents: true },
+  imponibileirpef: { field: 'irpefTaxable', cents: true },
+  irpefpagata: { field: 'irpefPaid', cents: true },
+  ferierestanti: { field: 'vacationRemaining', cents: false },
+  ferieresidue: { field: 'vacationRemaining', cents: false },
+  permessirestanti: { field: 'permitsRemaining', cents: false },
+  permessiresidui: { field: 'permitsRemaining', cents: false },
+  totalecompetenze: { field: 'grossPay', cents: true },
+  totaletrattenute: { field: 'totalDeductions', cents: true },
+  nettobusta: { field: 'netPay', cents: true },
+  nettoinbusta: { field: 'netPay', cents: true },
+}
+
+/** Tutti i cedolini del foglio, uno per periodo (a parità di periodo vale l'ultima riga). */
+export function readPayrollRows(rows: unknown[][]): LegacyPayslip[] {
+  const columns = headerColumns(rows)
+  if (!columns.has('anno') || !columns.has('mese')) return []
+  const text = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim())
+  const byKey = new Map<string, LegacyPayslip>()
+  for (const row of rows.slice(1)) {
+    const cell = (key: string) => {
+      const i = columns.get(key)
+      return i === undefined ? undefined : row[i]
+    }
+    const year = sheetNumber(cell('anno'))
+    const rawMonth = cell('mese')
+    const month = sheetNumber(rawMonth) ?? MONTH_NAMES.findIndex((name) => sameCell(name, rawMonth)) + 1
+    if (!year || !month || month < 1 || month > 12 || !Number.isInteger(year)) continue
+    const type = text(cell('tipobusta')) || 'Normale'
+    const record: PayrollRecord = {
+      recordKey: `${year}-${String(month).padStart(2, '0')}-${type.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+      year,
+      month,
+      type,
+      basePay: null,
+      grossPay: null,
+      totalDeductions: null,
+      netPay: null,
+      hoursWorked: null,
+      inpsTaxable: null,
+      irpefTaxable: null,
+      irpefPaid: null,
+      vacationRemaining: null,
+      permitsRemaining: null,
+      details: {},
+      sourceHash: text(cell('improntapdf')).toLowerCase(),
+      ...(text(cell('note')) ? { notes: text(cell('note')) } : {}),
+    }
+    const values = record as unknown as Record<string, number | null>
+    for (const [key, i] of columns) {
+      const parsed = sheetNumber(row[i])
+      if (parsed === null) continue
+      const field = FIELD_COLUMNS[key]
+      if (field && values[field.field] === null) values[field.field] = field.cents ? Math.round(parsed * 100) : parsed
+      const detail = DETAIL_COLUMNS.get(key)
+      if (detail) record.details[detail] = parsed
+    }
+    byKey.set(record.recordKey, { record, pdfUrl: text(cell('linkpdf')) || null, savedAt: text(cell('datasalvataggio')) || null })
+  }
+  return [...byKey.values()]
+}
+
+/** Cedolini di un anno dal foglio busta_paga_<anno> (cartella e foglio vengono trovati, o creati se mancano). */
+export async function readPayrollYear(env: Record<string, string | undefined>, year: number): Promise<{ sheetUrl: string; payslips: LegacyPayslip[] }> {
+  const { storage, sheet } = await openPayrollSheet(env, { year } as PayrollRecord)
+  const { rows } = await storage.readFirstTab(sheet.id)
+  return { sheetUrl: sheet.url, payslips: readPayrollRows(rows) }
 }
 
 export { DriveError }

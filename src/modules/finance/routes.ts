@@ -52,7 +52,10 @@ export const financeRoutes: RouteRecordRaw[] = [
           // La vecchia pagina «Importazione» (sincronizzazione con il foglio) non c'è più.
           { path: 'importazione', redirect: { name: 'finance-manage-data' } },
           { path: 'riconciliazione', name: 'finance-reconciliation', component: () => import('./views/ReconciliationView.vue'), meta: { title: 'Riconciliazione estratti' } },
-          { path: 'buste paga', name: 'finance-payroll', component: () => import('./views/PayrollView.vue'), meta: { title: 'Buste paga' } },
+          { path: 'buste-paga', name: 'finance-payroll', component: () => import('./views/PayrollView.vue'), meta: { title: 'Buste paga' } },
+          // Indirizzo precedente con lo spazio: ricaricando la pagina non veniva riconosciuto.
+          { path: 'buste paga', redirect: { name: 'finance-payroll' } },
+          { path: 'buste%20paga', redirect: { name: 'finance-payroll' } },
           { path: 'dati', name: 'finance-manage-data', component: () => import('./views/ManageView.vue'), props: { section: 'data' }, meta: { title: 'Gestione · Dati e backup' } },
         ],
       },
@@ -63,6 +66,7 @@ export const financeRoutes: RouteRecordRaw[] = [
       { path: 'importazione', redirect: { name: 'finance-manage-data' } },
       { path: 'riconciliazione', redirect: { name: 'finance-reconciliation' } },
       { path: 'buste paga', redirect: { name: 'finance-payroll' } },
+      { path: 'buste%20paga', redirect: { name: 'finance-payroll' } },
       { path: 'conti', redirect: { name: 'finance-dashboard' } },
       { path: 'categorie', redirect: { name: 'finance-manage-categories' } },
     ],

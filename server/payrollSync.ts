@@ -2,18 +2,20 @@ import { checkAccess } from './access.js'
 import { SheetsError } from './googleSheets.js'
 import { DriveError } from './googleDrive.js'
 import {
-  checkPayroll,
   decodePayrollPdf,
-  findPreviousPayroll,
   PayrollDuplicateError,
   PayrollSheetError,
   savePayroll,
   validatePayrollRecord,
-  type PayrollCheckOutcome,
   type PayrollExistingRow,
-  type PreviousPayrollOutcome,
   type PayrollSaveOutcome,
 } from './payrollSheets.js'
+
+/**
+ * POST /api/finance/payroll { record, pdf?, overwrite? }
+ * Copia su Google Drive un cedolino già salvato nel database: PDF nella cartella dell'anno e riga
+ * nel foglio busta_paga_<anno>. Doppioni e cedolino precedente si controllano nel database (app).
+ */
 
 export interface PayrollSaveRequest {
   method: string
@@ -24,8 +26,6 @@ export interface PayrollSaveRequest {
 
 export type PayrollSaveBody =
   | ({ ok: true; recordKey: string } & PayrollSaveOutcome)
-  | ({ ok: true; recordKey: string; mode: 'check' } & PayrollCheckOutcome)
-  | ({ ok: true; recordKey: string; mode: 'previous' } & PreviousPayrollOutcome)
   | { ok: false; code: string; message: string; existing?: PayrollExistingRow; sheetUrl?: string }
 
 export interface PayrollSaveResponse {
@@ -44,31 +44,9 @@ export async function handlePayrollSave(request: PayrollSaveRequest): Promise<Pa
   if (denied) return fail(denied.status, denied.code, denied.message)
 
   const body = request.body && typeof request.body === 'object'
-    ? (request.body as { record?: unknown; pdf?: unknown; mode?: unknown; overwrite?: unknown })
+    ? (request.body as { record?: unknown; pdf?: unknown; overwrite?: unknown })
     : {}
   const record = validatePayrollRecord(body.record)
-
-  // mode "check": dice solo se il cedolino è già nel foglio, senza scrivere.
-  if (body.mode === 'check') {
-    if (!record) return fail(400, 'invalid_record', 'Cedolino non valido: servono periodo e tipo busta.')
-    try {
-      const outcome = await checkPayroll(request.env, record)
-      return { status: 200, body: { ok: true, mode: 'check', recordKey: record.recordKey, ...outcome } }
-    } catch (error) {
-      return toFailure(error)
-    }
-  }
-
-  // mode "previous": cedolino ordinario del mese prima, per la verifica. Non scrive nulla.
-  if (body.mode === 'previous') {
-    if (!record) return fail(400, 'invalid_record', 'Cedolino non valido: servono periodo e tipo busta.')
-    try {
-      const outcome = await findPreviousPayroll(request.env, record)
-      return { status: 200, body: { ok: true, mode: 'previous', recordKey: record.recordKey, ...outcome } }
-    } catch (error) {
-      return toFailure(error)
-    }
-  }
 
   if (!record || record.netPay === null || record.netPay <= 0) {
     return fail(400, 'invalid_record', 'Cedolino non valido: servono periodo, tipo busta e netto in busta positivo.')

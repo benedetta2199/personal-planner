@@ -91,7 +91,7 @@ describe('Apps Script bridge', () => {
       { fileName: '04-26.pdf', data: new Uint8Array(pdf) },
     )
 
-    expect(outcome).toEqual({ action: 'inserted', sheetUrl: 'https://drive/busta_paga_2026', pdf: 'uploaded', pdfUrl: 'https://drive/pdf' })
+    expect(outcome).toEqual({ action: 'inserted', sheetUrl: 'https://drive/busta_paga_2026', pdf: 'uploaded', pdfUrl: 'https://drive/pdf', pdfFileId: 'pdf' })
     const actions = script.calls.map((c) => `${c.action}${c.name ? `:${c.name}` : ''}`)
     expect(actions).toEqual([
       'drive.ensure:2026',

@@ -11,7 +11,7 @@ vi.mock('google-auth-library', () => {
   return { JWT: Client, OAuth2Client: Client }
 })
 
-import { buildRow, checkPayroll, decodePayrollPdf, findPreviousRow, savePayroll, validatePayrollRecord } from './payrollSheets.js'
+import { buildRow, decodePayrollPdf, readPayrollRows, savePayroll, validatePayrollRecord } from './payrollSheets.js'
 
 const env = {
   GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder',
@@ -119,16 +119,6 @@ describe('payroll archive on Google Drive', () => {
     expect(calls.some(([, i]) => i?.method === 'PUT' || i?.method === 'POST' && String(i.body).includes('values'))).toBe(false)
   })
 
-  it('reports an existing row by period, or by PDF fingerprint saved under another month', async () => {
-    mockGoogle(fetchMock, {
-      existing: true,
-      values: [['Mese', 'Anno', 'Tipo_Busta', 'Netto_Busta', 'Impronta_PDF'], ['Febbraio', 2026, 'Normale', 800, pdfHash]],
-    })
-
-    await expect(checkPayroll(env, record)).resolves.toMatchObject({ exists: true, existing: { row: 2, match: 'pdf', mese: 'Febbraio' } })
-    await expect(checkPayroll(env, { ...record, sourceHash: 'f'.repeat(64) })).resolves.toMatchObject({ exists: false, existing: null })
-  })
-
   it('updates the matching month in an existing sheet when overwrite is requested, adding the missing dataset columns', async () => {
     const headers = ['Mese', 'Anno', 'Tipo_Busta', 'Contingenza', 'Netto_Busta', 'Link_PDF', 'Impronta_PDF', 'Data_Salvataggio']
     mockGoogle(fetchMock, {
@@ -175,15 +165,25 @@ describe('payroll PDF validation', () => {
   })
 })
 
-describe('payroll audit support', () => {
-  it('finds the previous ordinary payslip in the sheet, ignoring extra months', () => {
+describe('payroll history import', () => {
+  it('reads every payslip of the sheet, one per period, with euro amounts in cents', () => {
     const rows = [
-      ['Mese', 'Anno', 'Tipo_Busta', 'Ore_Lavorate', 'Ferie_Maturate', 'Netto_Busta', 'Note'],
-      ['Febbraio', 2026, 'Quattordicesima', '', '', 400, ''],
-      ['Febbraio', 2026, 'Normale', 168, '14,41666', 1600, ''],
+      ['Mese', 'Anno', 'Tipo_Busta', 'Ore_Lavorate', 'Ferie_Maturate', 'Netto_Busta', 'Link_PDF', 'Impronta_PDF', 'Data_Salvataggio', 'Note'],
+      ['Febbraio', 2026, 'Quattordicesima', '', '', 400, '', '', '', ''],
+      [2, 2026, 'Normale', 168, '14,41666', '1.600,50', 'https://drive/p.pdf', 'A'.repeat(64), '2026-03-02T10:00:00Z', 'Verifica: nessuna anomalia'],
+      ['', '', '', '', '', '', '', '', '', ''],
     ]
-    expect(findPreviousRow(rows, record)).toEqual({ row: 3, year: 2026, month: 2, details: { Ore_Lavorate: 168, Ferie_Maturate: 14.41666, Netto_Busta: 1600 } })
-    expect(findPreviousRow(rows, { year: 2026, month: 1 })).toBeNull()
+    const out = readPayrollRows(rows)
+    expect(out.map((p) => p.record.recordKey)).toEqual(['2026-02-quattordicesima', '2026-02-normale'])
+    expect(out[1]).toEqual({
+      record: expect.objectContaining({
+        year: 2026, month: 2, type: 'Normale', netPay: 160050, hoursWorked: 168, sourceHash: 'a'.repeat(64), notes: 'Verifica: nessuna anomalia',
+        details: { Ore_Lavorate: 168, Ferie_Maturate: 14.41666, Netto_Busta: 1600.5 },
+      }),
+      pdfUrl: 'https://drive/p.pdf',
+      savedAt: '2026-03-02T10:00:00Z',
+    })
+    expect(readPayrollRows([['Netto'], [100]])).toEqual([])
   })
 
   it('writes the audit notes in the Note column and keeps them out when not audited', () => {

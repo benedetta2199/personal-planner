@@ -12,7 +12,7 @@ browser (Vue 3 + Pinia, PWA)
   │                                             ├── Google Drive (buste paga) e quotazioni
   │                                             └── login: token dell'app → sessione Supabase
   │
-  └── Supabase (Postgres, Row Level Security)   ← agenda, obiettivi, abitudini, diario, finanze
+  └── Supabase (Postgres, Row Level Security)   ← agenda, obiettivi, abitudini, diario, finanze, buste paga
 ```
 
 | Cartella | Contenuto |
@@ -86,10 +86,15 @@ fogli Google.
    l'app unisce il foglio del bilancio, la configurazione della scheda nascosta `_planner`, il foglio
    degli strumenti (letti una volta sola da `/api/finance/legacy`) e il registro locale. Ogni movimento
    diventa una riga di `operations` con i nomi già canonici; la pagina «Importazione» non c'è più.
-3. Buste paga: salvate prima nel database e poi copiate su Drive (PDF e foglio `busta_paga_<anno>`)
+3. ✅ Buste paga: tabella `payslips`. Il salvataggio va prima nel database e, solo se il database ha
+   confermato, su Drive (PDF nella cartella dell'anno e riga nel foglio `busta_paga_<anno>`, via
+   `/api/finance/payroll`). `drive_synced_at` dice se la copia su Drive è aggiornata; la pagina elenca
+   quelle da copiare. Doppioni e cedolino precedente si controllano nel database. Lo storico è stato
+   importato dai fogli degli anni con stipendi tra i movimenti (`/api/finance/payroll-legacy`).
 
-Le letture una tantum dei fogli (`/api/planner/legacy`, `/api/finance/legacy` e i lettori in `server/`
-che usano) si potranno eliminare quando tutti i dispositivi avranno aperto la nuova versione.
+Le letture una tantum dei fogli (`/api/planner/legacy`, `/api/finance/legacy`, `/api/finance/payroll-legacy`
+e i lettori in `server/` che usano) si potranno eliminare quando tutti i dispositivi avranno aperto la
+nuova versione.
 
 ## Aggiungere…
 

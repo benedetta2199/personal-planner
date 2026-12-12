@@ -367,6 +367,12 @@ function scheduleFlush(delay = FLUSH_MS) {
   flushTimer = setTimeout(() => void serial(() => flushAll()), delay)
 }
 
+/** Il modulo ha letto il database e non ha modifiche in coda: un salvataggio appena fatto è confermato. */
+export function isModuleSaved(id: string): boolean {
+  const m = mods.get(id)
+  return !!m && m.pulled && m.outbox.size === 0
+}
+
 /** Rilegge tutto e invia ciò che è in coda (all'avvio, al ritorno sulla scheda, quando torna la rete). */
 export function refresh(): Promise<void> {
   return serial(() => pullAll([...mods.values()]))

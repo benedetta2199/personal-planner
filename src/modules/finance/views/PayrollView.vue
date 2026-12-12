@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import UiBadge from '@/core/ui/UiBadge.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCard from '@/core/ui/UiCard.vue'
@@ -10,16 +10,11 @@ import PdfPreview from '../components/PdfPreview.vue'
 import { useLedgerStore, type EntryPrefill } from '../store/ledgerStore'
 import { formatDate, formatMoney, formatAmount, formatDecimal } from '@/core/utils/format'
 import { readPayrollPdf } from '../data/localFiles'
-import {
-  checkPayrollRecord,
-  fetchPreviousPayroll,
-  MAX_PAYROLL_PDF_BYTES,
-  PayrollApiError,
-  savePayrollRecord,
-  type PayrollExistingRow,
-  type PayrollSaveResult,
-} from '../data/payrollApi'
+import { MAX_PAYROLL_PDF_BYTES, savePayrollRecord, type PayrollSaveResult } from '../data/payrollApi'
 import { useFinanceStore } from '../store/financeStore'
+import { usePayslipsStore, type ExistingPayslip } from '../store/payslipsStore'
+import type { StoredPayslip } from '../store/payslipsDb'
+import { isModuleSaved, saveNow } from '@/core/db/tableSync'
 import { persistedState } from '@/core/utils/persisted'
 
 interface PayrollDraft {
@@ -31,9 +26,9 @@ interface PayrollDraft {
   /** Voci con importo senza colonna dedicata: finiscono nelle note del foglio. */
   unrecognized: string[]
   error: string
-  saved: PayrollSaveResult | null
+  saved: SaveOutcome | null
   saving: boolean
-  /** Esito del controllo "riga già presente nel foglio". */
+  /** Esito del controllo "cedolino già salvato" (nel database). */
   sheetCheck: SheetCheck
   /** Conferma esplicita di sovrascrivere la riga esistente. */
   overwrite: boolean
@@ -47,8 +42,8 @@ interface AuditState {
   /** true quando la ricerca del cedolino precedente è stata fatta per il periodo attuale. */
   loaded: boolean
   previous: PreviousPayroll | null
-  /** Da dove arriva il cedolino precedente. */
-  source: 'session' | 'sheet' | null
+  /** Da dove arriva il cedolino precedente: caricato ora o già salvato. */
+  source: 'session' | 'db' | null
   /** Motivo per cui il cedolino precedente non è disponibile. */
   missingReason: string
   /** Ore lavorate di domenica dichiarate (default 0; null = campo svuotato, non indicate). */
@@ -57,15 +52,22 @@ interface AuditState {
 
 const newAudit = (): AuditState => ({ open: false, loading: false, loaded: false, previous: null, source: null, missingReason: '', sundayHours: 0 })
 
-type SheetCheck =
-  | { state: 'idle' | 'checking' | 'new' }
-  | { state: 'exists'; existing: PayrollExistingRow; sheetUrl: string | null }
-  | { state: 'error'; message: string }
+type SheetCheck = { state: 'idle' | 'new' } | { state: 'exists'; existing: ExistingPayslip }
+
+/** Salvataggio in due tempi: prima il database, poi la copia su Drive (PDF e riga del foglio). */
+interface SaveOutcome {
+  /** Il cedolino è nel database (false: per ora solo su questo dispositivo, senza connessione). */
+  inDb: boolean
+  drive: PayrollSaveResult | null
+  driveError: string
+  id: string
+}
 
 type PayrollValueField = 'basePay' | 'grossPay' | 'totalDeductions' | 'netPay' | 'hoursWorked' | 'inpsTaxable' | 'irpefTaxable' | 'irpefPaid' | 'vacationRemaining' | 'permitsRemaining'
 
 const store = useFinanceStore()
 const ledger = useLedgerStore()
+const payslips = usePayslipsStore()
 const drafts = ref<PayrollDraft[]>([])
 const readError = ref('')
 const readWarnings = ref<string[]>([])
@@ -318,56 +320,48 @@ function setValue(draft: PayrollDraft, field: PayrollValueField, unit: 'money' |
   draft.saved = null
 }
 
-// ---- Controllo "già presente nel foglio" ------------------------------------------
+// ---- Controllo "già salvato" (nel database) ----------------------------------------
 
-const checkRuns = new WeakMap<PayrollDraft, number>()
-const checkTimers = new WeakMap<PayrollDraft, number>()
-
-async function checkSheet(draft: PayrollDraft) {
-  draft.overwrite = false
-  if (!store.accessToken || !draft.record.year || !draft.record.month) {
+function checkSheet(draft: PayrollDraft, keepConfirm = false) {
+  if (!keepConfirm) draft.overwrite = false
+  if (!draft.record.year || !draft.record.month) {
     draft.sheetCheck = { state: 'idle' }
     return
   }
-  // Solo l'ultima verifica avviata conta (il periodo può cambiare mentre è in corso).
-  const run = (checkRuns.get(draft) ?? 0) + 1
-  checkRuns.set(draft, run)
-  draft.sheetCheck = { state: 'checking' }
-  try {
-    const result = await checkPayrollRecord(draft.record, store.accessToken)
-    if (checkRuns.get(draft) !== run) return
-    draft.sheetCheck = result.exists && result.existing
-      ? { state: 'exists', existing: result.existing, sheetUrl: result.sheetUrl }
-      : { state: 'new' }
-  } catch (reason) {
-    if (checkRuns.get(draft) !== run) return
-    draft.sheetCheck = { state: 'error', message: reason instanceof Error ? reason.message : String(reason) }
-  }
+  const existing = payslips.findExisting(draft.record)
+  draft.sheetCheck = existing ? { state: 'exists', existing } : { state: 'new' }
 }
+// Dati arrivati dal database dopo aver caricato i PDF: il controllo si aggiorna.
+watch(
+  () => payslips.state.payslips.length,
+  () => drafts.value.filter((d) => !d.saved).forEach((d) => checkSheet(d, true)),
+)
 
-/** Ricontrolla dopo una modifica di periodo/tipo, senza una chiamata per ogni tasto. */
+/** Ricontrolla dopo una modifica di periodo/tipo (e ricarica il cedolino precedente se la verifica è aperta). */
+const checkTimers = new WeakMap<PayrollDraft, number>()
 function scheduleCheck(draft: PayrollDraft) {
   window.clearTimeout(checkTimers.get(draft))
   draft.audit.loaded = false
   checkTimers.set(draft, window.setTimeout(() => {
-    void checkSheet(draft)
+    checkSheet(draft)
     if (draft.audit.open) void loadPrevious(draft)
-  }, 450))
+  }, 300))
 }
 
-function existingLabel(existing: PayrollExistingRow) {
-  const period = `${existing.mese} ${existing.anno ?? ''}`.trim()
-  return existing.tipo && existing.tipo !== 'Normale' ? `${period} · ${existing.tipo}` : period
+function existingLabel(existing: ExistingPayslip) {
+  const p = existing.payslip
+  const period = p.month ? `${monthLabel(p.month)} ${p.year ?? ''}`.trim() : String(p.year ?? '')
+  return p.type && p.type !== 'Normale' ? `${period} · ${p.type}` : period
 }
 
-function existingSavedAt(existing: PayrollExistingRow) {
-  if (!existing.savedAt) return ''
-  const date = new Date(existing.savedAt)
-  return Number.isNaN(date.getTime()) ? existing.savedAt : new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+function driveLabel(p: StoredPayslip) {
+  if (!p.driveSyncedAt) return 'copia su Drive da fare'
+  const date = new Date(p.driveSyncedAt)
+  return Number.isNaN(date.getTime()) ? 'copiato su Drive' : `copiato su Drive il ${new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium' }).format(date)}`
 }
 
 function canSave(draft: PayrollDraft) {
-  if (!isReady(draft.record) || draft.saving || draft.saved || draft.sheetCheck.state === 'checking') return false
+  if (!isReady(draft.record) || draft.saving || draft.saved) return false
   return draft.sheetCheck.state !== 'exists' || draft.overwrite
 }
 
@@ -402,47 +396,31 @@ function previousPeriod(record: PayrollRecord): { year: number; month: number } 
   return record.month === 1 ? { year: record.year - 1, month: 12 } : { year: record.year, month: record.month - 1 }
 }
 
-const previousRuns = new WeakMap<PayrollDraft, number>()
-
-/** Cedolino ordinario del mese prima: prima tra quelli caricati ora, poi nel foglio Drive. */
+/** Cedolino ordinario del mese prima: prima tra quelli caricati ora, poi tra quelli salvati. */
 async function loadPrevious(draft: PayrollDraft) {
   const audit = draft.audit
   const period = previousPeriod(draft.record)
-  const run = (previousRuns.get(draft) ?? 0) + 1
-  previousRuns.set(draft, run)
   audit.previous = null
   audit.source = null
   audit.missingReason = ''
-  const done = (reason = '') => {
-    audit.missingReason = reason
-    audit.loaded = true
+  audit.loaded = true
+  if (!period) {
+    audit.missingReason = 'periodo del cedolino non indicato'
+    return
   }
-  if (!period) return done('periodo del cedolino non indicato')
   const inSession = drafts.value.find((other) => other !== draft && other.record.type === 'Normale' && other.record.year === period.year && other.record.month === period.month)
   if (inSession) {
     audit.previous = { year: period.year, month: period.month, details: inSession.record.details }
     audit.source = 'session'
-    return done()
+    return
   }
-  if (!store.accessToken) return done('accedi per leggerlo dal foglio, oppure caricalo insieme a questo')
-  if (draft.record.month === 1) return done(`per gennaio caricalo insieme a questo (dicembre ${period.year})`)
-  audit.loading = true
-  try {
-    const { previous } = await fetchPreviousPayroll(draft.record, store.accessToken)
-    if (previousRuns.get(draft) !== run) return
-    if (previous) {
-      audit.previous = { year: previous.year, month: previous.month, details: previous.details }
-      audit.source = 'sheet'
-      done()
-    } else {
-      done(`non trovato nel foglio busta_paga_${period.year}`)
-    }
-  } catch (reason) {
-    if (previousRuns.get(draft) !== run) return
-    done(reason instanceof Error ? reason.message : String(reason))
-  } finally {
-    if (previousRuns.get(draft) === run) audit.loading = false
+  const stored = payslips.previousOf(draft.record)
+  if (stored) {
+    audit.previous = { year: period.year, month: period.month, details: stored.details }
+    audit.source = 'db'
+    return
   }
+  audit.missingReason = 'non è tra le buste paga salvate: caricalo insieme a questo'
 }
 
 async function verify(draft: PayrollDraft) {
@@ -466,7 +444,7 @@ const AUDIT_ICONS: Record<AuditStatus, 'checkCircle' | 'alert' | 'error' | 'info
 
 function previousLabel(draft: PayrollDraft) {
   const { previous, source, missingReason } = draft.audit
-  if (previous) return `Confronto con ${monthLabel(previous.month)} ${previous.year} (${source === 'session' ? 'caricato ora' : 'dal foglio Drive'}).`
+  if (previous) return `Confronto con ${monthLabel(previous.month)} ${previous.year} (${source === 'session' ? 'caricato ora' : 'già salvato'}).`
   const period = previousPeriod(draft.record)
   return `Cedolino precedente${period ? ` (${monthLabel(period.month)} ${period.year})` : ''} non disponibile: ${missingReason}. I controlli che lo richiedono sono saltati.`
 }
@@ -476,7 +454,7 @@ function setSundayHours(draft: PayrollDraft, event: Event) {
   draft.audit.sundayHours = raw.trim() ? parseDecimal(raw) : null
 }
 
-/** Nota per il foglio: esito della verifica, eseguita anche se il bottone non è stato premuto. */
+/** Note del cedolino: esito della verifica, eseguita anche se il bottone non è stato premuto. */
 async function notesForSave(draft: PayrollDraft): Promise<string> {
   if (!draft.audit.loaded) await loadPrevious(draft)
   const audit = auditNotes(auditChecks(draft)) || 'Verifica: nessuna anomalia'
@@ -490,33 +468,84 @@ async function save(draft: PayrollDraft) {
     draft.error = 'Inserisci anno, mese e netto in busta prima di salvare.'
     return
   }
-  if (!store.accessToken) {
-    draft.error = 'Accedi di nuovo con il token di accesso.'
-    return
-  }
   draft.saving = true
   draft.error = ''
   draft.saved = null
   try {
-    const overwrite = draft.sheetCheck.state === 'exists' && draft.overwrite
     const notes = await notesForSave(draft)
-    const result = await savePayrollRecord({ ...draft.record, notes }, store.accessToken, draft.file, { overwrite })
-    draft.saved = result
+    // 1. Database: è la copia che conta.
+    const stored = payslips.save({ ...draft.record, notes })
+    await saveNow()
+    draft.saved = { inDb: isModuleSaved('payslips'), drive: null, driveError: '', id: stored.id }
+    // 2. Copia su Drive (PDF e riga del foglio), solo se il database ha confermato.
+    await copyDraftToDrive(draft)
+  } catch (reason) {
+    draft.error = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    draft.saving = false
+  }
+}
+
+/** Copia su Drive di un cedolino appena salvato (il PDF è ancora in memoria). Si può ritentare. */
+async function copyDraftToDrive(draft: PayrollDraft) {
+  const outcome = draft.saved
+  if (!outcome) return
+  outcome.driveError = ''
+  if (!outcome.inDb) outcome.inDb = isModuleSaved('payslips')
+  if (!outcome.inDb) {
+    outcome.driveError = 'Per ora è salvato solo su questo dispositivo: andrà nel database appena torna la connessione, poi potrai copiarlo su Drive.'
+    return
+  }
+  if (!store.accessToken) {
+    outcome.driveError = 'Accedi di nuovo per copiarlo su Drive.'
+    return
+  }
+  const stored = payslips.state.payslips.find((p) => p.id === outcome.id)
+  if (!stored) return
+  draft.saving = true
+  try {
+    const result = await savePayrollRecord(stored, store.accessToken, draft.file)
+    payslips.markOnDrive(stored.id, { pdfUrl: result.pdfUrl, driveFileId: result.pdfFileId })
+    outcome.drive = result
     savedItems.value = [{ key: `${draft.record.sourceHash}-${Date.now()}`, label: draftTitle(draft), year: draft.record.year, result }, ...savedItems.value]
     // La conferma resta visibile un istante sulla card, poi la card esce.
     window.setTimeout(() => removeDraft(draft), 1100)
   } catch (reason) {
-    if (reason instanceof PayrollApiError && reason.code === 'already_saved' && reason.existing) {
-      // Inserita nel frattempo (o controllo non riuscito): serve la conferma esplicita.
-      draft.sheetCheck = { state: 'exists', existing: reason.existing, sheetUrl: reason.sheetUrl ?? null }
-      draft.overwrite = false
-      draft.error = ''
-    } else {
-      draft.error = reason instanceof PayrollApiError ? reason.message : reason instanceof Error ? reason.message : String(reason)
-    }
+    outcome.driveError = reason instanceof Error ? reason.message : String(reason)
   } finally {
     draft.saving = false
   }
+}
+
+// ---- Buste paga salvate ma non ancora copiate su Drive ------------------------------
+
+const pendingBusy = ref<string | null>(null)
+const pendingError = ref('')
+/** Quelle in revisione qui sotto si copiano dalla loro card. */
+const pendingDrive = computed(() => payslips.pendingDrive.filter((p) => !drafts.value.some((d) => d.saved?.id === p.id)))
+
+/** Copia su Drive di un cedolino salvato: con il PDF scelto ora, oppure solo la riga del foglio. */
+async function copyPending(p: StoredPayslip, file: File | null) {
+  if (!store.accessToken) {
+    pendingError.value = 'Accedi di nuovo per copiare su Drive.'
+    return
+  }
+  pendingBusy.value = p.id
+  pendingError.value = ''
+  try {
+    const result = await savePayrollRecord(p, store.accessToken, file)
+    payslips.markOnDrive(p.id, { pdfUrl: result.pdfUrl, driveFileId: result.pdfFileId })
+  } catch (reason) {
+    pendingError.value = `${existingLabel({ payslip: p, match: 'period' })}: ${reason instanceof Error ? reason.message : String(reason)}`
+  } finally {
+    pendingBusy.value = null
+  }
+}
+function pickPendingPdf(p: StoredPayslip, event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  input.value = ''
+  if (file) void copyPending(p, file)
 }
 
 interface SavedItem {
@@ -563,7 +592,7 @@ function onCardLeave(el: Element, done: () => void) {
 
 <template>
   <div class="stack">
-    <UiCard title="Importa i cedolini" subtitle="I dati vengono letti nel browser. Al salvataggio la riga va nel foglio Drive «ANNO/busta_paga_ANNO» e il PDF nella cartella «ANNO/busta_paga».">
+    <UiCard title="Importa i cedolini" subtitle="I dati vengono letti nel browser. Al salvataggio il cedolino va nel database e poi su Drive: la riga nel foglio «ANNO/busta_paga_ANNO» e il PDF nella cartella «ANNO/busta_paga».">
       <label
         class="upload"
         :class="{ 'upload--drag': dragging, 'upload--busy': reading }"
@@ -612,8 +641,27 @@ function onCardLeave(el: Element, done: () => void) {
       <p class="muted small settings__hint">Il patrono del luogo di lavoro è una festività retribuita: la verifica lo conta insieme alle festività nazionali (anche quando cade di domenica).</p>
     </UiCard>
 
+    <UiCard v-if="pendingDrive.length" title="Da copiare su Drive" subtitle="Salvate nel database, ma la copia su Drive (PDF e riga del foglio) manca o non è aggiornata.">
+      <ul class="saved-list">
+        <li v-for="p in pendingDrive" :key="p.id" class="saved-item">
+          <span class="saved-item__label">{{ existingLabel({ payslip: p, match: 'period' }) }}</span>
+          <span class="muted small">netto {{ formatMoney(p.netPay, 'EUR') }}</span>
+          <span class="pending__actions">
+            <UiButton size="sm" variant="primary" icon="upload" :loading="pendingBusy === p.id" :disabled="!!pendingBusy" @click="copyPending(p, null)">
+              {{ p.pdfUrl ? 'Copia su Drive' : 'Copia senza PDF' }}
+            </UiButton>
+            <label v-if="!p.pdfUrl" class="pending__file small">
+              <input type="file" accept=".pdf,application/pdf" class="sr-only" :disabled="!!pendingBusy" @change="pickPendingPdf(p, $event)" />
+              <span>Scegli il PDF…</span>
+            </label>
+          </span>
+        </li>
+      </ul>
+      <p v-if="pendingError" class="error" role="alert">{{ pendingError }}</p>
+    </UiCard>
+
     <Transition name="fade">
-      <UiCard v-if="savedItems.length" title="Salvati su Google Drive" :subtitle="`${savedItems.length} ${savedItems.length === 1 ? 'cedolino salvato' : 'cedolini salvati'} in questa sessione.`">
+      <UiCard v-if="savedItems.length" title="Salvati" :subtitle="`${savedItems.length} ${savedItems.length === 1 ? 'cedolino salvato' : 'cedolini salvati'} nel database e copiati su Drive in questa sessione.`">
         <TransitionGroup tag="ul" name="saved" class="saved-list">
           <li v-for="item in savedItems" :key="item.key" class="saved-item">
             <span class="saved-item__check" aria-hidden="true"><UiIcon name="check" :size="15" /></span>
@@ -639,10 +687,10 @@ function onCardLeave(el: Element, done: () => void) {
     >
       <div class="draft__busy" aria-hidden="true" />
       <Transition name="pop">
-        <div v-if="draft.saved" class="draft__done" role="status">
+        <div v-if="draft.saved?.drive" class="draft__done" role="status">
           <span class="draft__done-icon"><UiIcon name="check" :size="26" /></span>
-          <strong>Salvato su Google Drive</strong>
-          <span class="small">{{ savedSummary(draft.saved) }}</span>
+          <strong>Salvato nel database e su Drive</strong>
+          <span class="small">{{ savedSummary(draft.saved.drive) }}</span>
         </div>
       </Transition>
       <div class="review">
@@ -698,12 +746,12 @@ function onCardLeave(el: Element, done: () => void) {
           </Transition>
         </div>
         <template v-if="salaryMatch(draft.record).status === 'unknown'">
-          <p class="muted small">Indica mese, anno e netto in busta per confrontarlo con le entrate del foglio.</p>
+          <p class="muted small">Indica mese, anno e netto in busta per confrontarlo con le entrate registrate.</p>
         </template>
         <template v-else-if="salaryMatch(draft.record).status === 'missing'">
           <p class="muted small">
             Nessuna entrata in «{{ salaryTargetLabel(draft.record) }}» a {{ creditMonthLabel(draft.record) }} ({{ formatDate(salaryMatch(draft.record).from!) }} – {{ formatDate(salaryMatch(draft.record).to!) }}){{ isExtraMonthPayroll(draft.record) ? '.' : ': lo stipendio di un mese viene accreditato in quello successivo.' }}
-            <template v-if="!store.dataset.operations.length"> Il foglio delle finanze non è ancora caricato.</template>
+            <template v-if="!store.dataset.operations.length"> Le finanze non sono ancora caricate.</template>
           </p>
           <div class="salary__add">
             <UiButton size="sm" variant="primary" icon="plus" @click="addSalaryEntry(draft.record)">
@@ -714,7 +762,7 @@ function onCardLeave(el: Element, done: () => void) {
         <template v-else>
           <dl class="salary__grid">
             <div><dt class="small secondary">Netto in busta</dt><dd>{{ formatMoney(draft.record.netPay, 'EUR') }}</dd></div>
-            <div><dt class="small secondary">Stipendio nel foglio</dt><dd>{{ formatMoney(salaryMatch(draft.record).operation!.amount, salaryMatch(draft.record).operation!.currency) }}</dd></div>
+            <div><dt class="small secondary">Stipendio registrato</dt><dd>{{ formatMoney(salaryMatch(draft.record).operation!.amount, salaryMatch(draft.record).operation!.currency) }}</dd></div>
             <div><dt class="small secondary">Differenza</dt><dd :class="{ 'salary__diff': salaryMatch(draft.record).difference !== 0 }">{{ formatMoney(salaryMatch(draft.record).difference, 'EUR', { sign: true }) }}</dd></div>
           </dl>
           <p class="muted small">
@@ -761,45 +809,48 @@ function onCardLeave(el: Element, done: () => void) {
               </div>
             </li>
           </ul>
-          <p class="muted small">Al salvataggio le anomalie vengono scritte nella colonna «Note» del foglio.</p>
+          <p class="muted small">Al salvataggio le anomalie finiscono nelle note del cedolino (anche nella colonna «Note» del foglio su Drive).</p>
         </template>
       </section>
       <ul v-if="draft.warnings.length" class="warnings">
         <li v-for="warning in draft.warnings" :key="warning">{{ warning }}</li>
       </ul>
       <p v-if="draft.error" class="error" role="alert">{{ draft.error }}</p>
+      <div v-if="draft.saved && !draft.saved.drive" class="sheet-check sheet-check--exists" role="alert">
+        <div class="sheet-check__head">
+          <UiIcon name="alert" :size="17" />
+          <strong>{{ draft.saved.inDb ? 'Salvato nel database, ma non ancora su Drive' : 'Salvato su questo dispositivo' }}</strong>
+        </div>
+        <p v-if="draft.saved.driveError" class="small">{{ draft.saved.driveError }}</p>
+        <div class="row">
+          <UiButton size="sm" variant="primary" icon="refresh" :loading="draft.saving" @click="copyDraftToDrive(draft)">Riprova la copia su Drive</UiButton>
+        </div>
+      </div>
       <Transition name="fade" mode="out-in">
-        <p v-if="draft.sheetCheck.state === 'checking'" key="checking" class="sheet-check sheet-check--checking small" role="status">
-          <span class="spinner" aria-hidden="true" /> Verifico se è già nel foglio busta_paga_{{ draft.record.year }}…
+        <p v-if="!draft.saved && draft.sheetCheck.state === 'new'" key="new" class="sheet-check sheet-check--new small" role="status">
+          <UiIcon name="checkCircle" :size="15" /> Nuovo: non è ancora tra le buste paga salvate.
         </p>
-        <p v-else-if="draft.sheetCheck.state === 'new'" key="new" class="sheet-check sheet-check--new small" role="status">
-          <UiIcon name="checkCircle" :size="15" /> Non ancora presente nel foglio busta_paga_{{ draft.record.year }}.
-        </p>
-        <div v-else-if="draft.sheetCheck.state === 'exists'" key="exists" class="sheet-check sheet-check--exists" role="alert">
+        <div v-else-if="!draft.saved && draft.sheetCheck.state === 'exists'" key="exists" class="sheet-check sheet-check--exists" role="alert">
           <div class="sheet-check__head">
             <UiIcon name="alert" :size="17" />
-            <strong v-if="draft.sheetCheck.existing.match === 'period'">Questo cedolino è già nel foglio</strong>
-            <strong v-else>Questo PDF è già stato salvato come {{ existingLabel(draft.sheetCheck.existing) }}</strong>
+            <strong v-if="draft.sheetCheck.existing.match === 'period'">Questo cedolino è già salvato</strong>
+            <strong v-else>Questo PDF è già salvato come {{ existingLabel(draft.sheetCheck.existing) }}</strong>
           </div>
           <p class="small">
-            Riga {{ draft.sheetCheck.existing.row }} · {{ existingLabel(draft.sheetCheck.existing) }}
-            <template v-if="draft.sheetCheck.existing.netPay !== null"> · netto {{ formatMoney(Math.round(draft.sheetCheck.existing.netPay * 100), 'EUR') }}</template>
-            <template v-if="draft.sheetCheck.existing.savedAt"> · salvata il {{ existingSavedAt(draft.sheetCheck.existing) }}</template>
-            <template v-if="draft.sheetCheck.sheetUrl"> · <a :href="draft.sheetCheck.sheetUrl" target="_blank" rel="noopener">apri il foglio</a></template>
+            {{ existingLabel(draft.sheetCheck.existing) }}
+            <template v-if="draft.sheetCheck.existing.payslip.netPay !== null"> · netto {{ formatMoney(draft.sheetCheck.existing.payslip.netPay, 'EUR') }}</template>
+            · {{ driveLabel(draft.sheetCheck.existing.payslip) }}
+            <template v-if="draft.sheetCheck.existing.payslip.pdfUrl"> · <a :href="draft.sheetCheck.existing.payslip.pdfUrl" target="_blank" rel="noopener">apri il PDF</a></template>
           </p>
           <label class="sheet-check__confirm small">
             <input v-model="draft.overwrite" type="checkbox" />
-            Sovrascrivi la riga esistente con questi dati<template v-if="draft.sheetCheck.existing.match === 'pdf'"> (il periodo diventerà quello indicato sopra)</template>
+            Sostituisci il cedolino salvato con questi dati (anche su Drive)<template v-if="draft.sheetCheck.existing.match === 'pdf'"> e spostalo nel periodo indicato sopra</template>
           </label>
         </div>
-        <p v-else-if="draft.sheetCheck.state === 'error'" key="error" class="sheet-check sheet-check--error small">
-          <UiIcon name="info" :size="15" /> Non è stato possibile verificare il foglio ({{ draft.sheetCheck.message }}). Al salvataggio il controllo viene ripetuto.
-          <button type="button" class="link-button" @click="checkSheet(draft)">Riprova</button>
-        </p>
       </Transition>
       <div class="row payroll__actions">
         <UiButton variant="primary" icon="lock" :loading="draft.saving" :disabled="!canSave(draft)" @click="save(draft)">
-          {{ draft.saving ? 'Salvataggio in corso…' : draft.sheetCheck.state === 'exists' ? 'Sovrascrivi su Google Drive' : 'Salva su Google Drive' }}
+          {{ draft.saving ? 'Salvataggio in corso…' : draft.sheetCheck.state === 'exists' ? 'Sostituisci e salva' : 'Salva' }}
         </UiButton>
         <span v-if="!isReady(draft.record)" class="muted small">Per salvare servono periodo e netto in busta.</span>
       </div>
@@ -975,4 +1026,8 @@ function onCardLeave(el: Element, done: () => void) {
 @media (max-width: 1100px) { .sk-grid { grid-template-columns: 1fr; } .sk--pdf { height: 44px; } .review { grid-template-columns: minmax(0, 1fr); } .review__pdf { position: static; align-items: flex-start; } .review__preview { align-self: stretch; } }
 @media (max-width: 760px) { .payroll-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .payroll-grid { grid-template-columns: minmax(0, 1fr); } .period label { flex: 1; } .period .input { min-width: 0; width: 100%; } }
+/* Buste paga da copiare su Drive */
+.pending__actions { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.pending__file { cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.pending__file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 </style>
