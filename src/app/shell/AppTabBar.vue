@@ -34,7 +34,7 @@ const ind = useSlidingIndicator(nav, '.tb__item--on .tb__icon', () => route.full
 const go = (name: string) => () => void router.push({ name, query: { nuovo: '1' } })
 function agendaNew(kind: 'task' | 'event') {
   return () => {
-    if (!String(route.name ?? '').startsWith('agenda-')) void router.push({ name: kind === 'event' ? 'agenda-events' : 'agenda-today' })
+    if (!String(route.name ?? '').startsWith('agenda-')) void router.push({ name: kind === 'event' ? 'agenda-calendar' : 'agenda-today' })
     agenda.openEditor({ kind })
   }
 }

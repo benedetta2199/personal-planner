@@ -11,21 +11,23 @@ export interface AgendaTab extends AgendaPage {
 }
 
 /**
- * Le quattro schede dell'agenda. «Traguardi» non è una scheda: si apre dal badge del livello nella barra del gioco
- * in «Oggi» (e dal menu laterale e dalla Home).
- * «Tutti» (indirizzo /agenda/scadenze) è l'elenco completo di task ed eventi, con i modelli e l'esportazione.
+ * Le quattro schede dell'agenda, ognuna con una domanda sola:
+ * - «Oggi»: cosa faccio oggi (impegni, abitudini, check-in, diario);
+ * - «Pianifica»: cosa arriva (Calendario; Lista per periodo, con task ed eventi insieme; Gestisci, l'elenco completo
+ *   con modelli, pause ed esportazione, all'indirizzo /agenda/scadenze);
+ * - «Benessere»: come sto andando (Andamento, Diario);
+ * - «Crescita»: dove sto andando (Obiettivi, Abitudini, Traguardi).
  */
 export const agendaTabs: AgendaTab[] = [
   { name: 'agenda-today', label: 'Oggi', icon: 'sun', pages: [{ name: 'agenda-today', label: 'Oggi', icon: 'sun' }] },
   {
-    name: 'agenda-tasks',
-    label: 'Impegni',
-    icon: 'checkCircle',
+    name: 'agenda-calendar',
+    label: 'Pianifica',
+    icon: 'calendar',
     pages: [
-      { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle' },
       { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' },
-      { name: 'agenda-events', label: 'Eventi', icon: 'flag' },
-      { name: 'agenda-commitments', label: 'Tutti', icon: 'list' },
+      { name: 'agenda-tasks', label: 'Lista', icon: 'list' },
+      { name: 'agenda-commitments', label: 'Gestisci', icon: 'sliders' },
     ],
   },
   {
@@ -44,16 +46,13 @@ export const agendaTabs: AgendaTab[] = [
     pages: [
       { name: 'goals', label: 'Obiettivi', icon: 'target' },
       { name: 'habits', label: 'Abitudini', icon: 'repeat' },
+      { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame' },
     ],
   },
 ]
 
-/** Scheda a cui appartiene una pagina (null per Traguardi). */
+/** Scheda a cui appartiene una pagina. */
 export const tabOfPage = (name: string) => agendaTabs.find((t) => t.pages.some((p) => p.name === name)) ?? null
 
-/** Sottomenu della barra laterale: tutte le pagine, raggruppate per scheda, più Traguardi. */
-type SidebarSection = AgendaPage & { group: string }
-export const agendaSections: SidebarSection[] = [
-  ...agendaTabs.flatMap((t) => t.pages.map((p): SidebarSection => ({ ...p, group: t.label }))),
-  { name: 'agenda-rewards', label: 'Traguardi', icon: 'flame', group: 'Oggi' } satisfies SidebarSection,
-].sort((a, b) => agendaTabs.findIndex((t) => t.label === a.group) - agendaTabs.findIndex((t) => t.label === b.group))
+/** Sottomenu della barra laterale: tutte le pagine, raggruppate per scheda. */
+export const agendaSections: (AgendaPage & { group: string })[] = agendaTabs.flatMap((t) => t.pages.map((p) => ({ ...p, group: t.label })))

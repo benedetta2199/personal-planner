@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Task del periodo: giornalieri, settimanali, mensili e annuali.
- * Ogni impegno ricorrente compare automaticamente nei periodi in cui scade.
+ * Lista del periodo (giorno, settimana, mese, anno): task ed eventi insieme, con un filtro sul tipo
+ * (nell'indirizzo: ?tipo=task o ?tipo=eventi). Ogni impegno ricorrente compare nei periodi in cui scade;
+ * con «Task» si può filtrare anche per cadenza. Sostituisce le vecchie pagine Task ed Eventi.
  * Con il dito, uno swipe sulla vista porta al periodo successivo (a sinistra) o al precedente (a destra).
  */
 import { computed, ref, watch } from 'vue'
@@ -29,6 +30,7 @@ import { HORIZON_LABEL, horizonOf, isEvent, type Horizon, type Occurrence } from
 import { useAgendaStore } from '../store/agendaStore'
 
 type Period = 'day' | 'week' | 'month' | 'year'
+type Kind = 'all' | 'task' | 'event'
 const store = useAgendaStore()
 const route = useRoute()
 const router = useRouter()
@@ -39,9 +41,36 @@ const PERIODS: { value: Period; label: string }[] = [
   { value: 'month', label: 'Mese' },
   { value: 'year', label: 'Anno' },
 ]
-const period = ref<Period>(PERIODS.some((p) => p.value === route.query.period) ? (route.query.period as Period) : 'week')
+const KINDS: { value: Kind; label: string }[] = [
+  { value: 'all', label: 'Tutti' },
+  { value: 'task', label: 'Task' },
+  { value: 'event', label: 'Eventi' },
+]
+/** Valore di ?tipo= per ogni filtro (nessuno per «Tutto»). */
+const KIND_QUERY: Record<Kind, string | undefined> = { all: undefined, task: 'task', event: 'eventi' }
+const kindFromQuery = (): Kind => (route.query.tipo === 'task' ? 'task' : route.query.tipo === 'eventi' ? 'event' : 'all')
+
+const periodFromQuery = (): Period => (PERIODS.some((p) => p.value === route.query.period) ? (route.query.period as Period) : 'week')
+const period = ref<Period>(periodFromQuery())
+const kind = ref<Kind>(kindFromQuery())
 const cursor = ref<IsoDay>(store.today)
-watch(period, (p) => router.replace({ query: { ...route.query, period: p } }))
+/** Solo finché si è qui: uscendo, l'indirizzo è già quello della pagina successiva e non va toccato. */
+const here = () => route.name === 'agenda-tasks'
+watch([period, kind], ([p, k]) => {
+  if (here()) void router.replace({ query: { ...route.query, period: p, tipo: KIND_QUERY[k] } })
+})
+/**
+ * La pagina resta la stessa quando cambia solo l'indirizzo (es. /agenda/eventi porta qui con ?tipo=eventi&period=month,
+ * o un link dal menu laterale): periodo e tipo si rileggono da lì.
+ */
+watch(
+  () => [route.query.period, route.query.tipo],
+  () => {
+    if (!here()) return
+    if (route.query.period !== undefined) period.value = periodFromQuery()
+    kind.value = kindFromQuery()
+  },
+)
 
 const range = computed<[IsoDay, IsoDay]>(() => {
   const d = cursor.value
@@ -79,24 +108,33 @@ const label = computed(() => {
   }
 })
 
-/** Filtro per cadenza dell'impegno. */
+/** Filtro per cadenza: solo per i task (gli eventi si guardano per data). */
 const horizon = ref<Horizon | 'all'>('all')
+watch(kind, (k) => {
+  if (k !== 'task') horizon.value = 'all'
+})
 const showDone = ref(true)
 
-/** Solo i task: gli eventi hanno la loro sezione. */
-const all = computed(() => store.occurrences(...range.value).filter((o) => !isEvent(o.commitment)))
+const inRange = computed(() => store.occurrences(...range.value))
+const tasks = computed(() => inRange.value.filter((o) => !isEvent(o.commitment)))
+const eventCount = computed(() => inRange.value.length - tasks.value.length)
+const ofKind = computed(() => (kind.value === 'all' ? inRange.value : kind.value === 'task' ? tasks.value : inRange.value.filter((o) => isEvent(o.commitment))))
 const counts = computed(() => {
-  const m: Record<string, number> = {}
-  for (const o of all.value) m[horizonOf(o.commitment.repeat)] = (m[horizonOf(o.commitment.repeat)] ?? 0) + 1
+  const m: Partial<Record<Horizon, number>> = {}
+  for (const o of tasks.value) m[horizonOf(o.commitment.repeat)] = (m[horizonOf(o.commitment.repeat)] ?? 0) + 1
   return m
 })
-const filtered = computed(() => all.value.filter((o) => (horizon.value === 'all' || horizonOf(o.commitment.repeat) === horizon.value) && (showDone.value || o.status !== 'done')))
-const doneCount = computed(() => all.value.filter((o) => o.status === 'done').length)
-const plannedCount = computed(() => all.value.filter((o) => !o.projected && o.status !== 'missed').length)
-/** Ritardi da periodi precedenti (mostrati solo nel periodo corrente). */
-const carried = computed(() => (isCurrent.value ? store.overdue.filter((o) => o.date < range.value[0]) : []))
+const filtered = computed(() => ofKind.value.filter((o) => (horizon.value === 'all' || horizonOf(o.commitment.repeat) === horizon.value) && (showDone.value || o.status !== 'done')))
+const doneCount = computed(() => tasks.value.filter((o) => o.status === 'done').length)
+const plannedCount = computed(() => tasks.value.filter((o) => !o.projected && o.status !== 'missed').length)
+const progress = computed(() => (plannedCount.value ? doneCount.value / plannedCount.value : 0))
+/** Ritardi da periodi precedenti (solo nel periodo corrente, e non se si guardano gli eventi). */
+const carried = computed(() => (isCurrent.value && kind.value !== 'event' ? store.overdue.filter((o) => o.date < range.value[0]) : []))
 
-/** Raggruppamento: per giorno (giorno/settimana), per settimana (mese), per mese (anno). */
+/**
+ * Raggruppamento: per giorno (giorno/settimana), per settimana (mese), per mese (anno).
+ * Un evento iniziato prima del periodo e ancora in corso sta nel primo gruppo; in ogni gruppo gli eventi vengono prima.
+ */
 const groups = computed(() => {
   const key = (d: IsoDay) => (period.value === 'year' ? d.slice(0, 7) : period.value === 'month' ? startOfWeek(d) : d)
   const title = (k: string) => {
@@ -109,13 +147,28 @@ const groups = computed(() => {
   }
   const map = new Map<string, Occurrence[]>()
   for (const o of filtered.value) {
-    const k = key(o.date)
+    const k = key(o.date < range.value[0] ? range.value[0] : o.date)
     if (!map.has(k)) map.set(k, [])
     map.get(k)!.push(o)
   }
-  return [...map.entries()].map(([k, items]) => ({ key: k, title: title(k), items, isToday: k === store.today }))
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, items]) => ({
+      key: k,
+      title: title(k),
+      items: [...items].sort((a, b) => Number(isEvent(b.commitment)) - Number(isEvent(a.commitment))),
+      isToday: k === store.today,
+    }))
 })
-const progress = computed(() => (plannedCount.value ? doneCount.value / plannedCount.value : 0))
+
+const empty = computed(() =>
+  kind.value === 'event'
+    ? { title: 'Nessun evento in questo periodo', text: 'Gli eventi sono cose che accadono in una data o per più giorni (un viaggio, un compleanno, una conferenza) e non vanno spuntati come i task.' }
+    : kind.value === 'task'
+      ? { title: 'Nessun task in questo periodo', text: 'I task ricorrenti compaiono qui automaticamente in base alla loro cadenza.' }
+      : { title: 'Niente in questo periodo', text: 'Qui compaiono task ed eventi del periodo; quelli ricorrenti in base alla loro cadenza.' },
+)
+const newDate = computed(() => (period.value === 'day' ? cursor.value : null))
 </script>
 
 <template>
@@ -127,19 +180,30 @@ const progress = computed(() => (plannedCount.value ? doneCount.value / plannedC
 
     <section ref="listEl" class="panel">
       <div class="panel__head">
-        <div class="tk__progress">
+        <div v-if="kind !== 'event'" class="tk__progress">
           <strong class="num">{{ doneCount }} / {{ plannedCount }}</strong>
-          <span class="muted small">completati in questo periodo</span>
-          <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${progress * 100}%` }" /></div>
+          <span class="muted small">
+            task completati<template v-if="kind === 'all' && eventCount"> · <span class="num">{{ eventCount }}</span> {{ eventCount === 1 ? 'evento' : 'eventi' }}</template>
+          </span>
+          <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100" aria-label="Task completati nel periodo">
+            <span :style="{ width: `${progress * 100}%` }" />
+          </div>
         </div>
-        <label class="tk__toggle small"><input v-model="showDone" type="checkbox" /> Mostra completati</label>
+        <div v-else class="tk__progress">
+          <strong class="num">{{ eventCount }}</strong>
+          <span class="muted small">{{ eventCount === 1 ? 'evento' : 'eventi' }} in questo periodo</span>
+        </div>
+        <label v-if="kind !== 'event'" class="tk__toggle small"><input v-model="showDone" type="checkbox" /> Mostra completati</label>
       </div>
 
-      <div class="tk__filters" role="group" aria-label="Filtra per cadenza">
-        <button type="button" class="chip" :class="{ on: horizon === 'all' }" :aria-pressed="horizon === 'all'" @click="horizon = 'all'">Tutti <span class="num">{{ all.length }}</span></button>
-        <template v-for="(l, h) in HORIZON_LABEL" :key="h">
-          <button v-if="counts[h]" type="button" class="chip" :class="{ on: horizon === h }" :aria-pressed="horizon === h" @click="horizon = h">{{ l }} <span class="num">{{ counts[h] }}</span></button>
-        </template>
+      <div class="tk__filters">
+        <UiSegmented v-model="kind" :options="KINDS" label="Mostra" class="tk__kind" />
+        <div v-if="kind === 'task' && Object.keys(counts).length > 1" class="tk__chips" role="group" aria-label="Filtra per cadenza">
+          <button type="button" class="chip" :class="{ on: horizon === 'all' }" :aria-pressed="horizon === 'all'" @click="horizon = 'all'">Tutti <span class="num">{{ tasks.length }}</span></button>
+          <template v-for="(l, h) in HORIZON_LABEL" :key="h">
+            <button v-if="counts[h]" type="button" class="chip" :class="{ on: horizon === h }" :aria-pressed="horizon === h" @click="horizon = h">{{ l }} <span class="num">{{ counts[h] }}</span></button>
+          </template>
+        </div>
       </div>
 
       <div v-if="carried.length" class="tk__group tk__group--alert">
@@ -152,9 +216,12 @@ const progress = computed(() => (plannedCount.value ? doneCount.value / plannedC
         <ul class="list"><OccurrenceRow v-for="o in g.items" :key="o.commitment.id + o.date" :occurrence="o" :show-date="period === 'month' || period === 'year'" /></ul>
       </div>
 
-      <UiEmpty v-if="!groups.length && !carried.length" title="Nessun task in questo periodo" icon="checkCircle">
-        I task ricorrenti compaiono qui automaticamente in base alla loro cadenza.
-        <template #actions><UiButton icon="plus" @click="store.openEditor({ date: period === 'day' ? cursor : null })">Nuovo task</UiButton></template>
+      <UiEmpty v-if="!groups.length && !carried.length" :title="empty.title" :icon="kind === 'event' ? 'calendar' : 'checkCircle'">
+        {{ empty.text }}
+        <template #actions>
+          <UiButton v-if="kind !== 'event'" icon="plus" @click="store.openEditor({ date: newDate, kind: 'task' })">Nuovo task</UiButton>
+          <UiButton v-if="kind !== 'task'" icon="calendar" @click="store.openEditor({ date: newDate, kind: 'event' })">Nuovo evento</UiButton>
+        </template>
       </UiEmpty>
     </section>
   </div>
@@ -168,7 +235,9 @@ const progress = computed(() => (plannedCount.value ? doneCount.value / plannedC
 .bar { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--positive); border-radius: inherit; transition: width 0.3s ease; }
 .tk__toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); cursor: pointer; }
-.tk__filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tk__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.tk__kind { background: var(--surface-2); }
+.tk__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 0.83rem; cursor: pointer; display: inline-flex; gap: 6px; }
 .chip span { color: var(--text-muted); }
 .chip.on { background: var(--ink); color: var(--brand); border-color: var(--ink); }

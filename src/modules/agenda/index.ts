@@ -8,13 +8,15 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./views/AgendaLayout.vue'),
     children: [
       { path: '', name: 'agenda-today', component: () => import('./views/DayView.vue'), meta: { title: 'Oggi' } },
-      { path: 'task', name: 'agenda-tasks', component: () => import('./views/TasksView.vue'), meta: { title: 'Task' } },
-      { path: 'eventi', name: 'agenda-events', component: () => import('./views/EventsView.vue'), meta: { title: 'Eventi' } },
       { path: 'calendario', name: 'agenda-calendar', component: () => import('./views/CalendarView.vue'), meta: { title: 'Calendario' } },
+      { path: 'lista', name: 'agenda-tasks', component: () => import('./views/TasksView.vue'), meta: { title: 'Lista' } },
+      // Prima Task ed Eventi erano due pagine: ora sono la Lista, con il filtro sul tipo.
+      { path: 'task', redirect: (to) => ({ name: 'agenda-tasks', query: { ...to.query, tipo: 'task' } }) },
+      { path: 'eventi', redirect: { name: 'agenda-tasks', query: { tipo: 'eventi', period: 'month' } } },
       { path: 'diario', name: 'agenda-journal', component: () => import('./views/JournalView.vue'), meta: { title: 'Diario' } },
       { path: 'benessere', name: 'agenda-wellbeing', component: () => import('./views/WellbeingView.vue'), meta: { title: 'Benessere' } },
       { path: 'traguardi', name: 'agenda-rewards', component: () => import('./views/RewardsView.vue'), meta: { title: 'Traguardi' } },
-      { path: 'scadenze', name: 'agenda-commitments', component: () => import('./views/CommitmentsView.vue'), meta: { title: 'Tutti gli impegni' } },
+      { path: 'scadenze', name: 'agenda-commitments', component: () => import('./views/CommitmentsView.vue'), meta: { title: 'Gestisci gli impegni' } },
       { path: 'obiettivi', name: 'goals', component: () => import('@/modules/goals/GoalsView.vue'), props: { embedded: true }, meta: { title: 'Obiettivi' } },
       { path: 'abitudini', name: 'habits', component: () => import('@/modules/habits/HabitsView.vue'), props: { embedded: true }, meta: { title: 'Abitudini' } },
     ],
@@ -25,7 +27,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/diario', redirect: (to) => ({ name: to.query.nuovo !== undefined ? 'agenda-today' : 'agenda-journal', query: to.query }) },
 ]
 
-/** Agenda: giornata (impegni, benessere, diario), task, eventi, scadenze, obiettivi e abitudini in un'unica pagina divisa in sotto-sezioni. */
+/** Agenda: giornata, pianificazione (calendario, lista, impegni), benessere e crescita in un'unica pagina divisa in schede (vedi sections.ts). */
 export const agendaModule: AppModule = {
   id: 'agenda',
   label: 'Agenda',
@@ -35,6 +37,6 @@ export const agendaModule: AppModule = {
   status: 'active',
   routes,
   sections: agendaSections,
-  // Tutte le pagine delle quattro schede, nell'ordine delle schede e delle sotto-schede.
+  // Tutte le pagine delle quattro schede, nell'ordine delle schede e delle sotto-schede (Traguardi compreso, in fondo).
   swipe: [agendaTabs.flatMap((t) => t.pages.map((p) => ({ name: p.name, label: p.label, group: t.pages.length > 1 ? t.label : undefined })))],
 }

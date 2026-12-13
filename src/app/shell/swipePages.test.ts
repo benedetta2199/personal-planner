@@ -84,6 +84,8 @@ describe('file dei moduli dell’app', () => {
     const main = buildStrips(modules)[0].map((p) => p.name)
     expect(main.slice(0, 3)).toEqual(['home', 'finance-month', 'finance-dash-total'])
     expect(main.indexOf('finance-investments')).toBe(main.indexOf('agenda-today') - 1)
-    expect(main.at(-1)).toBe('habits')
+    // Agenda: Oggi, poi Pianifica (dal calendario) … fino a Crescita, che finisce con Traguardi.
+    expect(main.indexOf('agenda-calendar')).toBe(main.indexOf('agenda-today') + 1)
+    expect(main.at(-1)).toBe('agenda-rewards')
   })
 })
