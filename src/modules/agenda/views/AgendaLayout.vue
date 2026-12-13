@@ -28,6 +28,8 @@ const tabs = computed(() =>
 const current = computed(() => tabOfPage(String(route.name ?? '')))
 const subPages = computed(() => (current.value && current.value.pages.length > 1 ? current.value.pages : []))
 const onCalendar = computed(() => route.name === 'agenda-calendar')
+/** La barra del gioco solo in «Oggi», dove si guadagna la maggior parte dei punti: altrove spingeva in basso il contenuto. */
+const onToday = computed(() => route.name === 'agenda-today')
 
 /** Primo accesso da questo dispositivo: la forma della pagina finché i suoi dati non arrivano dal database. */
 const firstLoad = computed(() => {
@@ -47,7 +49,7 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
       </RouterLink>
       <AgendaAddMenu class="ag__add" />
     </UiPageHeader>
-    <GameBar />
+    <GameBar v-if="onToday" />
     <div class="ag__nav">
       <UiTabNav :tabs="tabs" label="Sezioni dell'agenda" />
       <UiTabNav v-if="subPages.length" variant="secondary" :tabs="subPages" :label="`Pagine di ${current?.label}`" />

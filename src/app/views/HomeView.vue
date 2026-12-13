@@ -1,17 +1,18 @@
 <script setup lang="ts">
 /** Home: un riepilogo di ogni modulo con collegamenti diretti alle sue pagine. */
 import { computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiSkeleton from '@/core/ui/UiSkeleton.vue'
+import { toast } from '@/core/ui/toast'
 import { awaitingFirstLoad } from '@/core/db/tableSync'
-import { useAuthStore } from '@/app/auth/authStore'
 import type { IconName } from '@/core/ui/icons'
 import { addDaysTo, fmtLongDay, fmtMonthYear, fmtShortDay, isoWeekday, relativeDays, todayDay, WEEKDAY_LETTERS } from '@/core/utils/dates'
 import { formatMoney, formatPercent } from '@/core/utils/format'
 import { useFinanceStore } from '@/modules/finance/store/financeStore'
 import { computeAccountBalances, computeFlowSummary, computeNetWorth } from '@/modules/finance/domain'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
+import { isEvent, type Occurrence } from '@/modules/agenda/domain/recurrence'
+import GameCelebration from '@/modules/agenda/components/game/GameCelebration.vue'
 import { useGoalsStore } from '@/modules/goals/store'
 import { areaOf, goalProgress, nextMilestone } from '@/modules/goals/domain'
 import { useHabitsStore } from '@/modules/habits/store'
@@ -29,13 +30,6 @@ const journal = useDayStore()
 const game = useGameStore()
 
 onMounted(() => void finance.init())
-
-const auth = useAuthStore()
-const router = useRouter()
-async function logout() {
-  auth.logout()
-  await router.replace({ name: 'login' })
-}
 
 const today = computed(() => agenda.today)
 
@@ -92,17 +86,27 @@ const financeLinks: QuickLink[] = [
 
 // ---- Agenda -----------------------------------------------------------------
 const todayOpen = computed(() => agenda.occurrences(today.value, today.value).filter((o) => o.status !== 'done'))
+/** Task di oggi ancora da fare. Gli eventi non si spuntano: si contano a parte, altrimenti il conto non arriverebbe mai a zero. */
+const todayTasks = computed(() => todayOpen.value.filter((o) => !isEvent(o.commitment)).length)
+const todayEvents = computed(() => todayOpen.value.length - todayTasks.value)
 const agendaNext = computed(() => {
-  const week = agenda.occurrences(addDaysTo(today.value, 1), addDaysTo(today.value, 14)).filter((o) => !o.projected && o.status !== 'done')
+  // Solo ciò che inizia da domani: gli eventi su più giorni già in corso sono tra quelli di oggi.
+  const week = agenda.occurrences(addDaysTo(today.value, 1), addDaysTo(today.value, 14)).filter((o) => !o.projected && o.status !== 'done' && o.date > today.value)
   return [...agenda.overdue, ...todayOpen.value, ...week].slice(0, 5)
 })
+/** Spunta dalla Home: il task esce dall'elenco, la notifica permette di tornare indietro. */
+function markDone(o: Occurrence) {
+  const { id, title } = o.commitment
+  agenda.complete(id, o.date)
+  toast({ message: `«${title}» fatto`, tone: 'good', icon: 'check', action: { label: 'Annulla', run: () => agenda.uncomplete(id, o.date) } })
+}
 const dayNum = (d: string) => Number(d.slice(8, 10))
 const monthShort = (d: string) => new Intl.DateTimeFormat('it-IT', { month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 const agendaLinks: QuickLink[] = [
   { label: 'Oggi', to: { name: 'agenda-today' }, icon: 'sun' },
   { label: 'Impegni', to: { name: 'agenda-tasks' }, icon: 'checkCircle' },
   { label: 'Calendario', to: { name: 'agenda-calendar' }, icon: 'calendar' },
-  { label: 'Scadenze', to: { name: 'agenda-commitments' }, icon: 'bell' },
+  { label: 'Tutti gli impegni', to: { name: 'agenda-commitments' }, icon: 'list' },
 ]
 
 // ---- Benessere ----------------------------------------------------------------
@@ -189,11 +193,6 @@ const journalStreak = computed(() => {
   <div class="home">
     <!-- Benvenuto + la giornata in sintesi -->
     <header class="hero">
-      <!-- Su mobile la barra in basso non ha «Esci»: si trova qui -->
-      <button type="button" class="hero__logout" title="Esci (elimina il token da questo dispositivo)" @click="logout">
-        <UiIcon name="logout" :size="16" />
-        Esci
-      </button>
       <div class="hero__text">
         <p class="hero__date">{{ fmtLongDay(today) }}</p>
         <h1>{{ greeting }}</h1>
@@ -204,7 +203,9 @@ const journalStreak = computed(() => {
       <nav v-else class="hero__pills" aria-label="La tua giornata">
         <RouterLink :to="{ name: 'agenda-today' }" class="pill">
           <UiIcon name="calendar" :size="16" />
-          <span><strong class="num">{{ todayOpen.length }}</strong> {{ todayOpen.length === 1 ? 'impegno' : 'impegni' }} oggi</span>
+          <span>
+            <strong class="num">{{ todayTasks }}</strong> task da fare<template v-if="todayEvents"> · <strong class="num">{{ todayEvents }}</strong> {{ todayEvents === 1 ? 'evento' : 'eventi' }}</template>
+          </span>
           <span v-if="agenda.overdue.length" class="pill__warn">{{ agenda.overdue.length }} in ritardo</span>
         </RouterLink>
         <RouterLink :to="{ name: 'habits' }" class="pill">
@@ -281,12 +282,26 @@ const journalStreak = computed(() => {
         <UiSkeleton v-if="waiting.agenda" variant="list" :count="3" label="Caricamento dell'agenda…" />
         <template v-else>
         <div class="counters">
-          <div><strong class="num">{{ todayOpen.length }}</strong><span>oggi</span></div>
+          <div><strong class="num">{{ todayTasks }}</strong><span>da fare oggi</span></div>
           <div :class="{ 'is-warn': agenda.overdue.length }"><strong class="num">{{ agenda.overdue.length }}</strong><span>in ritardo</span></div>
-          <div><strong class="num">{{ agenda.upcoming.length }}</strong><span>in arrivo</span></div>
+          <div :class="{ 'is-soon': agenda.upcoming.length }" title="Impegni dei prossimi giorni entro il preavviso che hai impostato: in giallo nell'elenco">
+            <strong class="num">{{ agenda.upcoming.length }}</strong><span>imminenti</span>
+          </div>
         </div>
         <ul v-if="agendaNext.length" class="events">
           <li v-for="o in agendaNext" :key="`${o.commitment.id}-${o.date}`" class="event" :class="`event--${o.status}`">
+            <button
+              v-if="!isEvent(o.commitment)"
+              type="button"
+              class="event__check"
+              :disabled="o.projected"
+              :aria-label="`Segna «${o.commitment.title}» come fatto`"
+              :title="o.projected ? 'Data stimata: si potrà segnare quando sarà la prossima scadenza' : 'Segna come fatto'"
+              @click="markDone(o)"
+            >
+              <UiIcon name="check" :size="14" />
+            </button>
+            <span v-else class="event__check event__check--evt" title="Evento" aria-hidden="true"><UiIcon name="calendar" :size="13" /></span>
             <span class="event__date" aria-hidden="true">
               <strong class="num">{{ dayNum(o.date) }}</strong>
               <span>{{ monthShort(o.date) }}</span>
@@ -447,9 +462,11 @@ const journalStreak = computed(() => {
           </div>
         </div>
         <ul v-if="todayHabits.length" class="chips">
-          <li v-for="h in todayHabits" :key="h.id" class="chip" :class="{ 'chip--done': habits.isDone(h.id, today) }">
-            <span aria-hidden="true">{{ h.emoji }}</span>{{ h.name }}
-            <UiIcon v-if="habits.isDone(h.id, today)" name="check" :size="13" />
+          <li v-for="h in todayHabits" :key="h.id">
+            <button type="button" class="chip" :class="{ 'chip--done': habits.isDone(h.id, today) }" :aria-pressed="habits.isDone(h.id, today)" @click="habits.toggle(h.id, today)">
+              <span aria-hidden="true">{{ h.emoji }}</span>{{ h.name }}
+              <UiIcon v-if="habits.isDone(h.id, today)" name="check" :size="13" />
+            </button>
           </li>
         </ul>
         <div v-else class="empty"><UiIcon name="sun" />Nessuna abitudine prevista oggi.</div>
@@ -489,6 +506,8 @@ const journalStreak = computed(() => {
         </RouterLink>
       </section>
     </div>
+    <!-- Una spunta dalla Home può far salire di livello: si festeggia qui, non alla prossima apertura dell'agenda. -->
+    <GameCelebration />
   </div>
 </template>
 
@@ -522,14 +541,6 @@ const journalStreak = computed(() => {
 }
 /* Testo e pillole sopra il cerchio decorativo (::after), che altrimenti li sbiadisce su mobile. */
 .hero__text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; }
-.hero__logout {
-  display: none; position: absolute; top: 14px; right: 14px; z-index: 1;
-  align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.7); color: var(--on-brand); font: inherit; font-size: 0.8rem; font-weight: 550; cursor: pointer;
-}
-.hero__logout:hover { background: #fff; }
-.hero__logout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 640px) { .hero__logout { display: inline-flex; } }
 .hero__date { font-size: 0.9rem; font-weight: 500; opacity: 0.8; }
 .hero h1 { font-size: clamp(1.9rem, 3vw, 2.6rem); font-weight: 500; letter-spacing: -0.035em; }
 .hero__pills { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -644,17 +655,31 @@ const journalStreak = computed(() => {
 .counters strong { font-size: 1.35rem; font-weight: 500; letter-spacing: -0.02em; }
 .counters span { font-size: 0.74rem; color: var(--text-muted); }
 .counters .is-warn strong { color: var(--negative); }
+.counters .is-soon strong { color: var(--status-warning); }
 
 /* ---- Agenda ---- */
 .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .event { display: flex; align-items: center; gap: var(--space-3); padding: 6px; border-radius: var(--radius-sm); }
 .event:hover { background: var(--surface-2); }
+/* Spunta dei task (gli eventi hanno al suo posto un'icona, per tenere allineate le righe). */
+.event__check {
+  width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  border: 1.5px solid var(--border-strong); background: var(--surface); color: transparent; cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.2s var(--ease-spring);
+}
+.event__check:hover:not(:disabled) { border-color: var(--positive); color: var(--positive); transform: scale(1.08); }
+.event__check:active:not(:disabled) { transform: scale(0.88); }
+.event__check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.event__check:disabled { cursor: default; border-style: dashed; }
+.event__check--evt { border: 0; border-radius: 7px; background: var(--surface-2); color: var(--text-secondary); cursor: default; }
 .event__date { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 44px; height: 46px; border-radius: 12px; background: var(--surface-2); flex: none; line-height: 1.1; }
 .event__date strong { font-size: 1.05rem; font-weight: 600; }
 .event__date span { font-size: 0.68rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em; }
 .event--today .event__date { background: var(--mod-soft); color: var(--mod); }
 .event--overdue .event__date { background: var(--negative-soft); color: var(--negative); }
 .event--overdue .event__date span { color: inherit; }
+.event--soon .event__date { background: var(--warning-soft); color: var(--status-warning); }
+.event--soon .event__date span { color: inherit; }
 .event__body { display: flex; flex-direction: column; min-width: 0; }
 .event__title { font-weight: 550; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event__when { font-size: 0.78rem; color: var(--text-muted); }
@@ -690,8 +715,15 @@ const journalStreak = computed(() => {
 .streak__value :deep(svg) { color: var(--orange); }
 .streak__value strong { font-size: 1.5rem; font-weight: 500; color: var(--text-primary); }
 .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--surface-2); font-size: 0.8rem; color: var(--text-secondary); }
-.chip--done { background: var(--mod-soft); color: var(--positive-strong); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 0; border-radius: 999px;
+  background: var(--surface-2); font: inherit; font-size: 0.8rem; color: var(--text-secondary); cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.2s var(--ease-spring);
+}
+.chip:hover { background: color-mix(in srgb, var(--mod) 10%, var(--surface-2)); color: var(--text-primary); }
+.chip:active { transform: scale(0.95); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip--done, .chip--done:hover { background: var(--mod-soft); color: var(--positive-strong); }
 
 /* ---- Diario ---- */
 .week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }

@@ -12,7 +12,8 @@ export interface AgendaTab extends AgendaPage {
 
 /**
  * Le quattro schede dell'agenda. «Traguardi» non è una scheda: si apre dal badge del livello nella barra del gioco
- * (e dal menu laterale).
+ * in «Oggi» (e dal menu laterale e dalla Home).
+ * «Tutti» (indirizzo /agenda/scadenze) è l'elenco completo di task ed eventi, con i modelli e l'esportazione.
  */
 export const agendaTabs: AgendaTab[] = [
   { name: 'agenda-today', label: 'Oggi', icon: 'sun', pages: [{ name: 'agenda-today', label: 'Oggi', icon: 'sun' }] },
@@ -24,7 +25,7 @@ export const agendaTabs: AgendaTab[] = [
       { name: 'agenda-tasks', label: 'Task', icon: 'checkCircle' },
       { name: 'agenda-calendar', label: 'Calendario', icon: 'calendar' },
       { name: 'agenda-events', label: 'Eventi', icon: 'flag' },
-      { name: 'agenda-commitments', label: 'Scadenze', icon: 'bell' },
+      { name: 'agenda-commitments', label: 'Tutti', icon: 'list' },
     ],
   },
   {

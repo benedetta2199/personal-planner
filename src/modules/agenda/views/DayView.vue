@@ -128,8 +128,6 @@ useOpenFromQuery(() => void writeJournal())
     <div ref="layoutEl" class="dv__layout">
       <!-- Impegni -->
       <div class="dv__plan stack">
-        <QuestsPanel :date="date" />
-
         <section v-if="isToday && agenda.overdue.length" class="panel panel--alert">
           <h2 class="panel__title"><UiIcon name="alert" /> In ritardo</h2>
           <ul class="list"><OccurrenceRow v-for="o in agenda.overdue" :key="o.commitment.id + o.date" :occurrence="o" /></ul>
@@ -163,6 +161,9 @@ useOpenFromQuery(() => void writeJournal())
             </ul>
           </template>
         </section>
+
+        <!-- Dopo gli impegni: prima ciò che c'è da fare, poi i punti che vale -->
+        <QuestsPanel :date="date" />
 
         <section v-if="isToday && week.length" class="panel">
           <div class="panel__head">
