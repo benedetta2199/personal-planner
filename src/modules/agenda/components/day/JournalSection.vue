@@ -51,6 +51,11 @@ function addTag() {
 }
 const suggestions = computed(() => props.allTags.filter((t) => !entry.value.tags.includes(t)).slice(0, 8))
 const filled = computed(() => !!(entry.value.mood || entry.value.text.trim() || entry.value.gratitude.some((g) => g.trim()) || entry.value.tags.length))
+/** L'umore scelto o, senza, se la pagina è stata scritta. */
+const summary = computed(() => {
+  const mood = MOODS.find((m) => m.value === entry.value.mood)
+  return mood ? `${mood.emoji} ${mood.label}` : entry.value.text.trim() ? 'Pagina scritta' : ''
+})
 
 const textEl = ref<HTMLTextAreaElement | null>(null)
 /** Porta il cursore in fondo al testo (pulsante «+» su mobile). */
@@ -65,7 +70,7 @@ defineExpose({ focusText })
 </script>
 
 <template>
-  <DaySection emoji="✍️" title="Diario" :filled="filled">
+  <DaySection section="journal" emoji="✍️" title="Diario" :filled="filled" :summary="summary">
     <fieldset class="moods">
       <legend>Com'è andata la giornata?</legend>
       <button

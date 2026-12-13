@@ -20,7 +20,7 @@ const tone = computed(() => {
 </script>
 
 <template>
-  <DaySection emoji="😴" title="Sonno" :filled="filled" :summary="summary">
+  <DaySection section="sleep" emoji="😴" title="Sonno" :filled="filled" :summary="summary">
     <div class="dy-grid">
       <label class="dy-field">
         <span class="dy-label">Ora nanna (notte prima)</span>

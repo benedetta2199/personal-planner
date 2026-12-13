@@ -27,7 +27,7 @@ const setMinutes = (b: BrainActivity, v: string) => (b.minutes = v === '' ? null
 </script>
 
 <template>
-  <DaySection emoji="🧠" title="Brain" :filled="filled" :summary="total ? `${total} min` : ''">
+  <DaySection section="brain" emoji="🧠" title="Brain" :filled="filled" :summary="total ? `${total} min` : ''">
     <ul v-if="brain.length" class="dy-list">
       <li v-for="(b, i) in brain" :key="b.id" class="dy-item">
         <div class="dy-item__row">

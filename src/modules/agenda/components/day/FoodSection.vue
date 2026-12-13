@@ -20,7 +20,7 @@ function water(delta: number) {
 </script>
 
 <template>
-  <DaySection emoji="🥗" title="Alimentazione" :filled="filled" :summary="summary">
+  <DaySection section="food" emoji="🥗" title="Alimentazione" :filled="filled" :summary="summary">
     <div class="dy-field">
       <span class="dy-label">Segnali della giornata</span>
       <div class="dy-chips">

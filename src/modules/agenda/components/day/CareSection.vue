@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import DaySection from './DaySection.vue'
 import CategoryChips from './CategoryChips.vue'
 import { careHas, type CareLog } from '../../domain/daylog'
 
 const care = defineModel<CareLog>({ required: true })
+/** Le prime due voci fatte, e quante altre. */
+const summary = computed(() => (care.value.length ? care.value.slice(0, 2).join(', ') + (care.value.length > 2 ? ` +${care.value.length - 2}` : '') : ''))
 /** Giorni dall'ultima volta prima del giorno mostrato (null = mai). */
 defineProps<{ daysSince: (item: string) => number | null }>()
 
@@ -21,7 +24,7 @@ function added(item: string) {
 </script>
 
 <template>
-  <DaySection emoji="🧴" title="Cura di sé" :filled="care.length > 0">
+  <DaySection section="care" emoji="🧴" title="Cura di sé" :filled="care.length > 0" :summary="summary">
     <CategoryChips
       section="care"
       toggle

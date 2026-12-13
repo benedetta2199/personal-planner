@@ -23,7 +23,7 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
 </script>
 
 <template>
-  <DaySection emoji="🏋️" title="Allenamento" :filled="filled" :summary="total ? `${total} min` : ''">
+  <DaySection section="workouts" emoji="🏋️" title="Allenamento" :filled="filled" :summary="total ? `${total} min` : ''">
     <ul v-if="workouts.length" class="dy-list">
       <li v-for="(w, i) in workouts" :key="w.id" class="dy-item">
         <div class="dy-item__row">

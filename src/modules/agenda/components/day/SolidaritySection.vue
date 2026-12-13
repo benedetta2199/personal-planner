@@ -23,7 +23,7 @@ const setMinutes = (x: SolidarityActivity, v: string) => (x.minutes = v === '' ?
 </script>
 
 <template>
-  <DaySection emoji="🤝" title="Solidarietà" :filled="filled" :summary="total ? `${total} min` : ''">
+  <DaySection section="solidarity" emoji="🤝" title="Solidarietà" :filled="filled" :summary="total ? `${total} min` : ''">
     <ul v-if="items.length" class="dy-list">
       <li v-for="(x, i) in items" :key="x.id" class="dy-item">
         <div class="dy-item__row">

@@ -29,6 +29,7 @@ import { SECTIONS, careHas, daysSinceLast, filledSections, recentValues } from '
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 import { useDayDraft } from '../composables/useDayDraft'
+import { provideDaySteps } from '../composables/useDaySteps'
 import { useHabitsStore } from '@/modules/habits/store'
 import { isDueOn, periodLabel } from '@/modules/habits/domain'
 
@@ -89,13 +90,13 @@ const careSince = computed(() => {
 })
 const careDaysSince = (item: string) => careSince.value.get(item.toLowerCase()) ?? null
 
-function scrollTo(id: string) {
-  document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
+/** Su una colonna sola le sezioni si compilano a passi, una aperta alla volta (vedi useDaySteps). */
+const steps = provideDaySteps(date, filled)
 
 // ---- Azioni -------------------------------------------------------------------------
 const journalRef = ref<InstanceType<typeof JournalSection> | null>(null)
 async function writeJournal() {
+  if (steps.active.value) steps.open.value = 'journal'
   await nextTick()
   journalRef.value?.focusText()
 }
@@ -117,7 +118,7 @@ useOpenFromQuery(() => void writeJournal())
     <div class="dv__bar">
       <UiPeriodNav :label="fmtLongDay(date)" :is-current="isToday" :swipe="false" @prev="date = addDaysTo(date, -1)" @next="date = addDaysTo(date, 1)" @current="date = agenda.today" />
       <nav class="dv__progress" aria-label="Sezioni della giornata">
-        <button v-for="s in SECTIONS" :key="s.id" type="button" class="dv__step" :class="{ on: filled.has(s.id) }" :title="`${s.label}${filled.has(s.id) ? ' · compilato' : ''}`" :aria-label="`${s.label}${filled.has(s.id) ? ', compilato' : ''}`" @click="scrollTo(s.id)">
+        <button v-for="s in SECTIONS" :key="s.id" type="button" class="dv__step" :class="{ on: filled.has(s.id) }" :title="`${s.label}${filled.has(s.id) ? ' · compilato' : ''}`" :aria-label="`${s.label}${filled.has(s.id) ? ', compilato' : ''}`" @click="steps.show(s.id)">
           <span aria-hidden="true">{{ s.emoji }}</span>
         </button>
         <span class="dv__count num small">{{ filled.size }}/{{ SECTIONS.length }}</span>
