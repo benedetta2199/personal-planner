@@ -17,8 +17,15 @@ export const router = createRouter({
     ...moduleRoutes,
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: 'Pagina non trovata' } },
   ],
-  // Dopo uno swipe tra pagine la posizione la sistema il gesto (shell/usePageSwipe.ts).
-  scrollBehavior: (_to, _from, saved) => (takeSwipeScroll() ? false : (saved ?? { top: 0 })),
+  scrollBehavior: (to, from, saved) => {
+    // Dopo uno swipe tra pagine la posizione la sistema il gesto (shell/usePageSwipe.ts).
+    if (takeSwipeScroll()) return false
+    if (saved) return saved
+    // Cambia solo un parametro della stessa pagina (il giorno mostrato, il periodo dei task): si resta dove si è,
+    // così sfogliando i giorni a metà del diario non si torna in cima.
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
 })
 
 /** Senza token si viene mandati al login; dopo l'accesso si torna alla pagina richiesta. */

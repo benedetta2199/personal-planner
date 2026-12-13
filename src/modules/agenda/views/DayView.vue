@@ -3,6 +3,7 @@
  * Pagina del giorno: impegni (task, eventi, abitudini), check-in dello stato psicofisico
  * (sonno, allenamento, alimentazione, brain, cura di sé, solidarietà) e diario.
  * Si può scorrere ai giorni precedenti per completarli; il giorno è anche nell'indirizzo (?giorno=aaaa-mm-gg).
+ * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra).
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,6 +11,7 @@ import UiButton from '@/core/ui/UiButton.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiPeriodNav from '@/core/ui/UiPeriodNav.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
+import { usePeriodSwipe } from '@/core/gestures/swipe'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
 import { addDaysTo, fmtLongDay, type IsoDay } from '@/core/utils/dates'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
@@ -50,6 +52,11 @@ watch(() => route.query.giorno, () => {
 })
 
 const { draft, savedAt } = useDayDraft(date)
+
+/** Swipe su tutta la giornata: si sposta il contenuto, la barra con la data resta ferma. */
+const rootEl = ref<HTMLElement | null>(null)
+const layoutEl = ref<HTMLElement | null>(null)
+usePeriodSwipe(rootEl, layoutEl, { prev: () => (date.value = addDaysTo(date.value, -1)), next: () => (date.value = addDaysTo(date.value, 1)) })
 
 // ---- Impegni del giorno ---------------------------------------------------------
 const occurrences = computed(() => agenda.occurrences(date.value, date.value))
@@ -104,11 +111,11 @@ useOpenFromQuery(() => void writeJournal())
 </script>
 
 <template>
-  <div class="dv">
+  <div ref="rootEl" class="dv">
     <UiAlert v-if="days.saveFailed" tone="critical" title="Salvataggio non riuscito">Il browser non permette di salvare i dati: le ultime modifiche andranno perse alla chiusura.</UiAlert>
 
     <div class="dv__bar">
-      <UiPeriodNav :label="fmtLongDay(date)" :is-current="isToday" @prev="date = addDaysTo(date, -1)" @next="date = addDaysTo(date, 1)" @current="date = agenda.today" />
+      <UiPeriodNav :label="fmtLongDay(date)" :is-current="isToday" :swipe="false" @prev="date = addDaysTo(date, -1)" @next="date = addDaysTo(date, 1)" @current="date = agenda.today" />
       <nav class="dv__progress" aria-label="Sezioni della giornata">
         <button v-for="s in SECTIONS" :key="s.id" type="button" class="dv__step" :class="{ on: filled.has(s.id) }" :title="`${s.label}${filled.has(s.id) ? ' · compilato' : ''}`" :aria-label="`${s.label}${filled.has(s.id) ? ', compilato' : ''}`" @click="scrollTo(s.id)">
           <span aria-hidden="true">{{ s.emoji }}</span>
@@ -118,7 +125,7 @@ useOpenFromQuery(() => void writeJournal())
       <span class="muted small dv__saved" aria-live="polite">{{ savedAt ? 'Salvato' : '' }}</span>
     </div>
 
-    <div class="dv__layout">
+    <div ref="layoutEl" class="dv__layout">
       <!-- Impegni -->
       <div class="dv__plan stack">
         <QuestsPanel :date="date" />

@@ -2,6 +2,7 @@
 /**
  * Task del periodo: giornalieri, settimanali, mensili e annuali.
  * Ogni impegno ricorrente compare automaticamente nei periodi in cui scade.
+ * Con il dito, uno swipe sulla vista porta al periodo successivo (a sinistra) o al precedente (a destra).
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,6 +10,7 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiPeriodNav from '@/core/ui/UiPeriodNav.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
+import { usePeriodSwipe } from '@/core/gestures/swipe'
 import {
   addDaysTo,
   addMonthsTo,
@@ -59,6 +61,10 @@ function shift(n: number) {
   const d = cursor.value
   cursor.value = period.value === 'day' ? addDaysTo(d, n) : period.value === 'week' ? addDaysTo(d, 7 * n) : period.value === 'month' ? addMonthsTo(startOfMonth(d), n) : addMonthsTo(startOfYear(d), 12 * n)
 }
+const rootEl = ref<HTMLElement | null>(null)
+const listEl = ref<HTMLElement | null>(null)
+usePeriodSwipe(rootEl, listEl, { prev: () => shift(-1), next: () => shift(1) })
+
 const label = computed(() => {
   const [a, b] = range.value
   switch (period.value) {
@@ -113,13 +119,13 @@ const progress = computed(() => (plannedCount.value ? doneCount.value / plannedC
 </script>
 
 <template>
-  <div class="tk">
+  <div ref="rootEl" class="tk">
     <div class="tk__bar">
       <UiSegmented v-model="period" :options="PERIODS" label="Periodo" />
-      <UiPeriodNav :label="label" :is-current="isCurrent" @prev="shift(-1)" @next="shift(1)" @current="cursor = store.today" />
+      <UiPeriodNav :label="label" :is-current="isCurrent" :swipe="false" @prev="shift(-1)" @next="shift(1)" @current="cursor = store.today" />
     </div>
 
-    <section class="panel">
+    <section ref="listEl" class="panel">
       <div class="panel__head">
         <div class="tk__progress">
           <strong class="num">{{ doneCount }} / {{ plannedCount }}</strong>

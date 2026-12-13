@@ -1,15 +1,18 @@
 <script setup lang="ts">
-/** Navigazione «‹ periodo ›» con ritorno rapido al periodo corrente. Con il dito si sfoglia anche con uno swipe. */
+/**
+ * Navigazione «‹ periodo ›» con ritorno rapido al periodo corrente. Con il dito si sfoglia anche con uno swipe;
+ * `:swipe="false"` quando lo swipe ce l'ha già tutta la vista che la contiene (e muove il suo contenuto).
+ */
 import { ref } from 'vue'
 import UiButton from './UiButton.vue'
 import { usePeriodSwipe } from '../gestures/swipe'
 
-defineProps<{ label: string; isCurrent: boolean; currentLabel?: string }>()
+const props = withDefaults(defineProps<{ label: string; isCurrent: boolean; currentLabel?: string; swipe?: boolean }>(), { swipe: true })
 const emit = defineEmits<{ prev: []; next: []; current: [] }>()
 
 const root = ref<HTMLElement | null>(null)
 const text = ref<HTMLElement | null>(null)
-usePeriodSwipe(root, text, { prev: () => emit('prev'), next: () => emit('next') })
+usePeriodSwipe(() => (props.swipe ? root.value : null), text, { prev: () => emit('prev'), next: () => emit('next') })
 </script>
 
 <template>

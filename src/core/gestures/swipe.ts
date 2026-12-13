@@ -6,8 +6,10 @@
  *
  * Un solo ascoltatore globale (pointer events, solo dito o penna) decide l'asse dopo pochi pixel:
  * se il movimento è verticale lascia scorrere la pagina, se è orizzontale lo consegna alla zona.
- * Non partono swipe da campi di testo, cursori, grafici (`canvas`), elementi con `data-no-swipe`,
- * dai bordi dello schermo (gesto «indietro» del telefono) né da dentro una barra che scorre in orizzontale.
+ * Non partono swipe dal campo in cui si sta scrivendo, da cursori, grafici (`canvas`), elementi con
+ * `data-no-swipe`, dai bordi dello schermo (gesto «indietro» del telefono) né da dentro una barra che
+ * scorre in orizzontale. Da un campo non attivo sì: trascinarlo di lato non ha altro significato, e in
+ * pagine fatte quasi solo di campi (la giornata) il gesto altrimenti non partirebbe quasi mai.
  * Le zone dentro un <dialog> non passano il gesto a quelle fuori.
  */
 import { nextTick, onBeforeUnmount, toValue, watch, type MaybeRefOrGetter } from 'vue'
@@ -30,7 +32,20 @@ export interface SwipeZone {
 const zones = new WeakMap<Element, SwipeZone>()
 
 /** Dove un trascinamento orizzontale ha già un significato proprio. */
-const IGNORE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), canvas, [data-no-swipe]'
+const IGNORE = 'input[type="range"], [role="slider"], canvas, [data-no-swipe]'
+const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+
+/** Il dito parte dal campo in cui si sta scrivendo: lì trascinare sposta il cursore o seleziona. */
+function inActiveField(target: Element): boolean {
+  const field = target.closest(EDITABLE)
+  return !!field && field === document.activeElement
+}
+
+/** Chiude la tastiera se si sta scrivendo dentro `el`: il valore si salva prima che cambi ciò che si mostra. */
+function blurInside(el: Element | null | undefined) {
+  const active = document.activeElement
+  if (el && active instanceof HTMLElement && active !== document.body && el.contains(active) && active.matches(EDITABLE)) active.blur()
+}
 /** Fascia ai bordi dello schermo lasciata ai gesti del sistema (indietro / avanti). */
 const EDGE = 16
 const DEFAULT_THRESHOLD = 72
@@ -71,7 +86,7 @@ function onDown(e: PointerEvent) {
   }
   if (e.pointerType === 'mouse' || !e.isPrimary) return
   const target = e.target
-  if (!(target instanceof Element) || target.closest(IGNORE)) return
+  if (!(target instanceof Element) || target.closest(IGNORE) || inActiveField(target)) return
   if (e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) return
   if (String(window.getSelection() ?? '')) return
   const chain = zonesFrom(target)
@@ -171,7 +186,8 @@ export function useSwipe(target: MaybeRefOrGetter<HTMLElement | null | undefined
 /**
  * Swipe che cambia periodo (giorno, settimana, mese): a sinistra il successivo, a destra il precedente,
  * come sfogliare un calendario. Il contenuto segue il dito con un po' di resistenza e, cambiato il
- * periodo, rientra dal lato opposto.
+ * periodo, rientra dal lato opposto. La zona può essere l'intera vista del periodo (la giornata, i task
+ * della settimana): lì lo swipe tra pagine resta all'intestazione e alle schede sopra la vista.
  */
 export function usePeriodSwipe(
   zone: MaybeRefOrGetter<HTMLElement | null | undefined>,
@@ -191,6 +207,7 @@ export function usePeriodSwipe(
         if (el) void release(el)
         return
       }
+      blurInside(toValue(zone))
       if (dir === 'left') go.next()
       else go.prev()
       await nextTick()

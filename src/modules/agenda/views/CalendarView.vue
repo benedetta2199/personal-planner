@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Calendario mensile: task, eventi (barre che attraversano i giorni), tappe degli obiettivi e dettaglio del giorno scelto. */
+/**
+ * Calendario mensile: task, eventi (barre che attraversano i giorni), tappe degli obiettivi e dettaglio del giorno scelto.
+ * Con il dito: swipe sul mese per il mese dopo/prima, sul giorno scelto per il giorno dopo/prima.
+ */
 import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import { usePeriodSwipe } from '@/core/gestures/swipe'
@@ -102,6 +105,10 @@ function pick(d: IsoDay) {
 const mainEl = ref<HTMLElement | null>(null)
 const gridEl = ref<HTMLElement | null>(null)
 usePeriodSwipe(mainEl, gridEl, { prev: () => shift(-1), next: () => shift(1) })
+/** Swipe sul giorno scelto: giorno successivo (a sinistra) o precedente (a destra); il mese segue se serve. */
+const detailEl = ref<HTMLElement | null>(null)
+const detailBody = ref<HTMLElement | null>(null)
+usePeriodSwipe(detailEl, detailBody, { prev: () => pick(addDaysTo(selected.value, -1)), next: () => pick(addDaysTo(selected.value, 1)) })
 
 /** Frecce della tastiera per muoversi tra i giorni. */
 function onKey(e: KeyboardEvent) {
@@ -221,53 +228,55 @@ const MAX_CHIPS = 3
         </ul>
       </section>
 
-      <aside class="panel cal__detail" aria-live="polite">
-        <header class="cd__head">
-          <div class="cd__date" :class="{ today: selected === store.today }">
-            <span class="cd__num num">{{ Number(selected.slice(8)) }}</span>
-            <div>
-              <strong>{{ fmtLongDay(selected).split(' ')[0] }}</strong>
-              <span class="muted small">{{ fmtLongDay(selected).split(' ').slice(1).join(' ') }} · {{ selRelative }}</span>
-            </div>
-          </div>
-          <div class="cd__add">
-            <UiButton size="sm" variant="primary" icon="plus" @click="store.openEditor({ date: selected, kind: 'task' })">Task</UiButton>
-            <UiButton size="sm" icon="calendar" @click="store.openEditor({ date: selected, kind: 'event' })">Evento</UiButton>
-          </div>
-        </header>
-
-        <RouterLink :to="{ name: 'agenda-today', query: selected === store.today ? {} : { giorno: selected } }" class="cd__page">
-          <span class="cd__page-ico" aria-hidden="true">📓</span>
-          <span class="cd__page-txt">
-            <strong>{{ page ? 'Apri la giornata' : selected <= store.today ? 'Compila la giornata' : 'Prepara la giornata' }}</strong>
-            <span class="small muted">{{ pageBits.length ? pageBits.join(' · ') : 'Diario, sonno, allenamento, benessere' }}</span>
-          </span>
-          <UiIcon name="chevronRight" :size="18" />
-        </RouterLink>
-
-        <template v-if="dayEvents.length">
-          <h3 class="cd__cap">Eventi</h3>
-          <ul class="list"><OccurrenceRow v-for="o in dayEvents" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" /></ul>
-        </template>
-        <template v-if="dayTasks.length">
-          <h3 class="cd__cap">Task <span class="num">{{ dayTasks.filter((o) => o.status === 'done').length }}/{{ dayTasks.length }}</span></h3>
-          <ul class="list"><OccurrenceRow v-for="o in dayTasks" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" /></ul>
-        </template>
-        <template v-if="dayGoals.length">
-          <h3 class="cd__cap">Obiettivi</h3>
-          <ul class="cd__goals">
-            <li v-for="g in dayGoals" :key="g.goal.id + g.title">
-              <span class="cd__goal-ico" aria-hidden="true">{{ g.kind === 'goal' ? '🏁' : areaOf(g.goal.area).emoji }}</span>
+      <aside ref="detailEl" class="panel cal__detail" aria-live="polite">
+        <div ref="detailBody" class="cd__body">
+          <header class="cd__head">
+            <div class="cd__date" :class="{ today: selected === store.today }">
+              <span class="cd__num num">{{ Number(selected.slice(8)) }}</span>
               <div>
-                <RouterLink :to="{ name: 'goals' }">{{ g.title }}</RouterLink>
-                <span class="muted small">{{ g.kind === 'goal' ? 'Scadenza obiettivo' : `Tappa di «${g.goal.title}»` }}<template v-if="g.done"> · completata ✓</template></span>
+                <strong>{{ fmtLongDay(selected).split(' ')[0] }}</strong>
+                <span class="muted small">{{ fmtLongDay(selected).split(' ').slice(1).join(' ') }} · {{ selRelative }}</span>
               </div>
-            </li>
-          </ul>
-        </template>
-        <div v-if="!dayItems.length && !dayGoals.length" class="cd__empty">
-          <span aria-hidden="true">🌤️</span>
-          <p class="muted small">Niente in programma. Una giornata libera!</p>
+            </div>
+            <div class="cd__add">
+              <UiButton size="sm" variant="primary" icon="plus" @click="store.openEditor({ date: selected, kind: 'task' })">Task</UiButton>
+              <UiButton size="sm" icon="calendar" @click="store.openEditor({ date: selected, kind: 'event' })">Evento</UiButton>
+            </div>
+          </header>
+
+          <RouterLink :to="{ name: 'agenda-today', query: selected === store.today ? {} : { giorno: selected } }" class="cd__page">
+            <span class="cd__page-ico" aria-hidden="true">📓</span>
+            <span class="cd__page-txt">
+              <strong>{{ page ? 'Apri la giornata' : selected <= store.today ? 'Compila la giornata' : 'Prepara la giornata' }}</strong>
+              <span class="small muted">{{ pageBits.length ? pageBits.join(' · ') : 'Diario, sonno, allenamento, benessere' }}</span>
+            </span>
+            <UiIcon name="chevronRight" :size="18" />
+          </RouterLink>
+
+          <template v-if="dayEvents.length">
+            <h3 class="cd__cap">Eventi</h3>
+            <ul class="list"><OccurrenceRow v-for="o in dayEvents" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" /></ul>
+          </template>
+          <template v-if="dayTasks.length">
+            <h3 class="cd__cap">Task <span class="num">{{ dayTasks.filter((o) => o.status === 'done').length }}/{{ dayTasks.length }}</span></h3>
+            <ul class="list"><OccurrenceRow v-for="o in dayTasks" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" /></ul>
+          </template>
+          <template v-if="dayGoals.length">
+            <h3 class="cd__cap">Obiettivi</h3>
+            <ul class="cd__goals">
+              <li v-for="g in dayGoals" :key="g.goal.id + g.title">
+                <span class="cd__goal-ico" aria-hidden="true">{{ g.kind === 'goal' ? '🏁' : areaOf(g.goal.area).emoji }}</span>
+                <div>
+                  <RouterLink :to="{ name: 'goals' }">{{ g.title }}</RouterLink>
+                  <span class="muted small">{{ g.kind === 'goal' ? 'Scadenza obiettivo' : `Tappa di «${g.goal.title}»` }}<template v-if="g.done"> · completata ✓</template></span>
+                </div>
+              </li>
+            </ul>
+          </template>
+          <div v-if="!dayItems.length && !dayGoals.length" class="cd__empty">
+            <span aria-hidden="true">🌤️</span>
+            <p class="muted small">Niente in programma. Una giornata libera!</p>
+          </div>
         </div>
       </aside>
     </div>
@@ -349,7 +358,8 @@ const MAX_CHIPS = 3
 .cal__legend .k-event { width: 16px; background: var(--text-muted); }
 
 /* ---- Giorno scelto ---- */
-.cal__detail { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.cal__detail { position: sticky; top: 16px; padding: 20px; overflow-x: clip; }
+.cd__body { display: flex; flex-direction: column; gap: 14px; }
 .cd__head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cd__date { display: flex; align-items: center; gap: 12px; }
 .cd__num { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-size: 1.5rem; font-weight: 700; background: var(--ink); color: var(--brand); }
