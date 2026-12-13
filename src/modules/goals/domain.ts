@@ -1,4 +1,5 @@
 import type { IsoDay } from '@/core/utils/dates'
+import type { AutoRule } from './autoRules'
 
 export interface Milestone {
   id: string
@@ -24,6 +25,11 @@ export interface Goal {
   /** Avanzamento manuale (0–100) quando non ci sono tappe. */
   manualProgress: number
   status: GoalStatus
+  /**
+   * Obiettivo automatico: regola mensile verificata sui movimenti delle Finanze (vedi autoRules.ts).
+   * L'avanzamento si calcola da lì, non da tappe o valore manuale.
+   */
+  auto?: AutoRule | null
   createdAt: string
   completedAt?: string | null
 }
@@ -74,9 +80,13 @@ export function linkLabel(url: string): string {
   }
 }
 
-/** Avanzamento 0–1: dalle tappe completate se ci sono, altrimenti dal valore manuale. */
-export function goalProgress(g: Goal): number {
+/**
+ * Avanzamento 0–1: dalle tappe completate se ci sono, altrimenti dal valore manuale.
+ * Per gli obiettivi automatici serve la valutazione sui movimenti (`autoProgress`, vedi useAutoGoals).
+ */
+export function goalProgress(g: Goal, autoProgress?: number | null): number {
   if (g.status === 'done') return 1
+  if (g.auto) return autoProgress ?? 0
   if (g.milestones.length) return g.milestones.filter((m) => m.done).length / g.milestones.length
   return Math.min(100, Math.max(0, g.manualProgress)) / 100
 }

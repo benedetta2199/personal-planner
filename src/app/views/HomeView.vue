@@ -19,7 +19,8 @@ import { isEvent, type Occurrence } from '@/modules/agenda/domain/recurrence'
 import { ACTIVE_DAY_XP, XP } from '@/modules/agenda/domain/gamification'
 import GameCelebration from '@/modules/agenda/components/game/GameCelebration.vue'
 import { useGoalsStore } from '@/modules/goals/store'
-import { areaOf, goalProgress, nextMilestone } from '@/modules/goals/domain'
+import { areaOf, nextMilestone } from '@/modules/goals/domain'
+import { useAutoGoals } from '@/modules/goals/useAutoGoals'
 import { useHabitsStore } from '@/modules/habits/store'
 import { isDueOn } from '@/modules/habits/domain'
 import { useDayStore } from '@/modules/agenda/store/dayStore'
@@ -29,6 +30,7 @@ import { MOODS, SECTIONS, filledSections, fmtDuration, sleepMinutes, summarize }
 const finance = useFinanceStore()
 const agenda = useAgendaStore()
 const goals = useGoalsStore()
+const autoGoals = useAutoGoals()
 const habits = useHabitsStore()
 const journal = useDayStore()
 const game = useGameStore()
@@ -153,12 +155,12 @@ const weekPages = computed(() => weekDays.value.filter((d) => d.entry).length)
 // ---- Obiettivi --------------------------------------------------------------------
 const activeGoals = computed(() => goals.goals.filter((g) => g.status === 'active'))
 const doneGoals = computed(() => goals.goals.filter((g) => g.status === 'done').length)
-const avgProgress = computed(() => (activeGoals.value.length ? activeGoals.value.reduce((s, g) => s + goalProgress(g), 0) / activeGoals.value.length : null))
+const avgProgress = computed(() => (activeGoals.value.length ? activeGoals.value.reduce((s, g) => s + autoGoals.progressOf(g), 0) / activeGoals.value.length : null))
 const topGoals = computed(() =>
   [...activeGoals.value]
     .sort((a, b) => (a.targetDate ?? '9999').localeCompare(b.targetDate ?? '9999'))
     .slice(0, 3)
-    .map((g) => ({ goal: g, area: areaOf(g.area), progress: goalProgress(g), next: nextMilestone(g) })),
+    .map((g) => ({ goal: g, area: areaOf(g.area), progress: autoGoals.progressOf(g), next: nextMilestone(g) })),
 )
 
 // ---- Finanze ----------------------------------------------------------------------

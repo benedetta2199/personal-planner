@@ -6,7 +6,7 @@ import type { IsoDay } from '@/core/utils/dates'
 import type { Goal, GoalStatus, Milestone } from './domain'
 import { goalsSync } from './sync'
 
-export type GoalDraft = Pick<Goal, 'title' | 'area' | 'why' | 'description' | 'link' | 'targetDate' | 'manualProgress'> & { milestones: Omit<Milestone, 'id'>[] | Milestone[] }
+export type GoalDraft = Pick<Goal, 'title' | 'area' | 'why' | 'description' | 'link' | 'targetDate' | 'manualProgress' | 'auto'> & { milestones: Omit<Milestone, 'id'>[] | Milestone[] }
 
 export const useGoalsStore = defineStore('goals', () => {
   /** Salvati nel database (tabelle goals e goal_milestones), con una copia compressa nel browser. */

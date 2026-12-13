@@ -11,10 +11,13 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import { addDaysTo, daysBetween, fmtFullDate, fmtShortDay, relativeDays, todayDay } from '@/core/utils/dates'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
 import GoalDialog from './GoalDialog.vue'
-import { areaOf, goalProgress, linkLabel, nextMilestone, safeUrl, type Goal, type GoalStatus } from './domain'
+import { areaOf, linkLabel, nextMilestone, safeUrl, type Goal, type GoalStatus } from './domain'
 import { useGoalsStore } from './store'
+import { useAutoGoals } from './useAutoGoals'
+import type { MonthCheck, MonthStatus, RuleEvaluation } from './autoRules'
 
 const store = useGoalsStore()
+const auto = useAutoGoals()
 const today = todayDay()
 const filter = ref<GoalStatus | 'all'>('active')
 const FILTERS = [
@@ -31,7 +34,7 @@ const list = computed(() =>
 )
 const active = computed(() => store.goals.filter((g) => g.status === 'active'))
 const doneThisYear = computed(() => store.goals.filter((g) => g.status === 'done' && g.completedAt?.startsWith(today.slice(0, 4))).length)
-const avgProgress = computed(() => (active.value.length ? active.value.reduce((s, g) => s + goalProgress(g), 0) / active.value.length : 0))
+const avgProgress = computed(() => (active.value.length ? active.value.reduce((s, g) => s + auto.progressOf(g), 0) / active.value.length : 0))
 const dueSoon = computed(() => store.datedItems(today, addDaysTo(today, 30)).filter((i) => !i.done && i.goal.status === 'active').length)
 
 const dialog = ref<{ open: boolean; goal: Goal | null }>({ open: false, goal: null })
@@ -64,6 +67,25 @@ function deadline(g: Goal) {
   return { text: `${fmtFullDate(g.targetDate)} · ${relativeDays(g.targetDate, today)}`, late: n < 0 && g.status !== 'done' }
 }
 const pct = (v: number) => `${Math.round(v * 100)}%`
+
+// ---- Obiettivi automatici ---------------------------------------------------------------
+const STATUS_LABEL: Record<MonthStatus, string> = { met: 'Rispettato', missed: 'Non rispettato', 'on-track': 'In linea', 'at-risk': 'A rischio', 'no-data': 'Nessun dato' }
+const monthShort = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'short' }).replace('.', '')
+const monthLong = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })
+const isSaving = (g: Goal) => g.auto?.kind === 'save-min' || g.auto?.kind === 'save-more'
+/** Riga del mese in corso: quanto speso/risparmiato rispetto alla soglia. */
+function currentText(g: Goal, c: MonthCheck): string {
+  const v = auto.money(c.value)
+  if (c.target === null) return isSaving(g) ? `Risparmiato finora ${v} · manca il mese precedente per il confronto` : `Speso finora ${v} · manca il mese precedente per il confronto`
+  const t = auto.money(c.target)
+  const ref = g.auto?.kind === 'category-less' || g.auto?.kind === 'save-more' ? `${t} il mese scorso` : t
+  return isSaving(g) ? `Risparmiato ${v} su ${ref}` : `Speso ${v} su ${ref}`
+}
+/** Riempimento della barra del mese in corso: quota della soglia usata (spese) o raggiunta (risparmio). */
+const usage = (c: MonthCheck) => (c.target && c.target > 0 ? Math.min(1, Math.max(0, c.value / c.target)) : c.value > 0 ? 1 : 0)
+const historyTitle = (g: Goal, h: MonthCheck) => `${monthLong(h.month)} · ${STATUS_LABEL[h.status]}${h.status === 'no-data' ? '' : ` · ${isSaving(g) ? 'risparmiato' : 'speso'} ${auto.money(h.value)}${h.target !== null ? ` (soglia ${auto.money(h.target)})` : ''}`}`
+const summaryText = (e: RuleEvaluation) =>
+  e.evaluated ? `Rispettato ${e.met} ${e.met === 1 ? 'mese' : 'mesi'} su ${e.evaluated}${e.streak > 1 ? ` · ${e.streak} di fila` : ''}` : 'Ancora nessun mese chiuso da valutare'
 </script>
 
 <template>
@@ -113,9 +135,33 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
         </div>
 
         <div class="goal__progress">
-          <div class="bar" role="progressbar" :aria-valuenow="Math.round(goalProgress(g) * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Avanzamento di ${g.title}`"><span :style="{ width: pct(goalProgress(g)) }" /></div>
-          <strong class="num">{{ pct(goalProgress(g)) }}</strong>
+          <div class="bar" role="progressbar" :aria-valuenow="Math.round(auto.progressOf(g) * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="`Avanzamento di ${g.title}`"><span :style="{ width: pct(auto.progressOf(g)) }" /></div>
+          <strong class="num">{{ pct(auto.progressOf(g)) }}</strong>
         </div>
+        <div v-if="g.auto && auto.evaluationOf(g)" class="auto">
+          <template v-for="e in [auto.evaluationOf(g)!]" :key="e.current.month">
+            <p v-if="auto.loading.value" class="muted small">Caricamento dei movimenti…</p>
+            <template v-else>
+              <div class="auto__now">
+                <span class="auto__month small">{{ monthLong(e.current.month) }}</span>
+                <span class="auto__badge small" :class="`is-${e.current.status}`">{{ STATUS_LABEL[e.current.status] }}</span>
+              </div>
+              <div class="auto__bar" :class="`is-${e.current.status}`" role="img" :aria-label="currentText(g, e.current)"><span :style="{ width: pct(usage(e.current)) }" /></div>
+              <p class="small auto__text">
+                {{ currentText(g, e.current) }}<template v-if="e.current.projected !== null && e.current.status !== 'missed'"> · a fine mese ≈ {{ auto.money(e.current.projected) }}</template>
+              </p>
+              <ol class="auto__hist" :aria-label="summaryText(e)">
+                <li v-for="h in e.history" :key="h.month" :class="`is-${h.status}`" :title="historyTitle(g, h)">
+                  <span class="auto__dot" aria-hidden="true"><UiIcon v-if="h.status === 'met'" name="check" :size="12" /><UiIcon v-else-if="h.status === 'missed'" name="close" :size="12" /></span>
+                  <span class="auto__m">{{ monthShort(h.month) }}</span>
+                  <span class="sr-only">{{ historyTitle(g, h) }}</span>
+                </li>
+              </ol>
+              <p class="muted small">{{ summaryText(e) }}</p>
+            </template>
+          </template>
+        </div>
+
         <p v-if="deadline(g)" class="goal__deadline small" :class="{ late: deadline(g)!.late }"><UiIcon name="flag" :size="14" /> {{ deadline(g)!.text }}</p>
 
         <ul v-if="g.milestones.length" class="ms">
@@ -127,7 +173,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             <span v-if="m.due" class="ms__due small" :class="{ late: !m.done && m.due < today }">{{ fmtShortDay(m.due) }}</span>
           </li>
         </ul>
-        <form v-if="g.status === 'active'" class="goal__quick" @submit.prevent="addQuick(g)">
+        <form v-if="g.status === 'active' && !g.auto" class="goal__quick" @submit.prevent="addQuick(g)">
           <input v-model="quick[g.id]" class="input" placeholder="+ Aggiungi tappa" :aria-label="`Nuova tappa per ${g.title}`" maxlength="140" />
         </form>
 
@@ -199,5 +245,25 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 .goal__quick .input { width: 100%; height: 34px; border-style: dashed; font-size: 0.86rem; }
 .goal__foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .goal__done { display: inline-flex; align-items: center; gap: 6px; color: var(--positive); margin-right: auto; }
+.auto { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); }
+.auto__now { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.auto__month { color: var(--text-secondary); text-transform: capitalize; }
+.auto__badge { padding: 2px 10px; border-radius: 999px; font-weight: 600; background: var(--surface); }
+.auto__badge.is-met, .auto__badge.is-on-track { color: var(--positive); }
+.auto__badge.is-at-risk { color: var(--status-warning, var(--series-6)); }
+.auto__badge.is-missed { color: var(--negative); }
+.auto__badge.is-no-data { color: var(--text-muted); }
+.auto__bar { height: 6px; border-radius: 999px; background: var(--surface); overflow: hidden; }
+.auto__bar span { display: block; height: 100%; border-radius: inherit; background: var(--positive); transition: width 0.3s ease; }
+.auto__bar.is-at-risk span { background: var(--status-warning, var(--series-6)); }
+.auto__bar.is-missed span { background: var(--negative); }
+.auto__bar.is-no-data span { background: var(--text-muted); }
+.auto__text { color: var(--text-primary); }
+.auto__hist { list-style: none; margin: 4px 0 0; padding: 0; display: flex; gap: 6px; }
+.auto__hist li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.auto__dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px dashed var(--border-strong); color: #fff; }
+.auto__hist li.is-met .auto__dot { background: var(--positive); border: 0; }
+.auto__hist li.is-missed .auto__dot { background: var(--negative); border: 0; }
+.auto__m { font-size: 0.7rem; color: var(--text-muted); }
 @media (max-width: 420px) { .gv__grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

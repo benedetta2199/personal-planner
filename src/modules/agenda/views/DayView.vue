@@ -78,6 +78,11 @@ const recentTitles = computed(() => {
   for (const k of cats) out[k] = recentValues(others.value, (e) => e.brain.filter((b) => b.category.trim().toLowerCase() === k).map((b) => b.title), 8)
   return out
 })
+/** Ultima pesata prima del giorno mostrato (le pagine sono in ordine dalla più recente). */
+const lastWeight = computed(() => {
+  const e = others.value.find((x) => x.date < date.value && x.weight !== null)
+  return e ? { date: e.date, kg: e.weight! } : null
+})
 /** Giorni trascorsi dall'ultima volta che si è fatta una voce di cura di sé, prima del giorno mostrato. */
 const careSince = computed(() => {
   const yesterday = addDaysTo(date.value, -1)
@@ -177,7 +182,7 @@ useOpenFromQuery(() => void writeJournal())
 
       <!-- Check-in psicofisico -->
       <div class="dv__check stack">
-        <SleepSection id="sec-sleep" v-model="draft.sleep" />
+        <SleepSection id="sec-sleep" v-model="draft.sleep" v-model:weight="draft.weight" :last-weight="lastWeight" />
         <WorkoutSection id="sec-workouts" v-model="draft.workouts" />
         <FoodSection id="sec-food" v-model="draft.food" />
         <BrainSection id="sec-brain" v-model="draft.brain" :recent-titles="recentTitles" />

@@ -5,7 +5,8 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import { addDaysTo, dayRange, fmtShortDay, fmtDayMonth, type IsoDay } from '@/core/utils/dates'
 import SleepChart from '../components/day/SleepChart.vue'
-import { FOOD_FLAGS, MOODS, careHas, filledSections, fmtDuration, sleepMinutes, summarize, type DayEntry } from '../domain/daylog'
+import WeightChart from '../components/day/WeightChart.vue'
+import { FOOD_FLAGS, MOODS, careHas, filledSections, fmtDuration, fmtWeight, sleepMinutes, summarize, type DayEntry } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 
@@ -57,6 +58,20 @@ const sleepScores = computed(() => range.value.map((d) => days.get(d)?.sleep.sco
 const hasSleep = computed(() => sleepHours.value.some((v) => v !== null) || sleepScores.value.some((v) => v !== null))
 const hoursFmt = (v: number) => `${String(v).replace('.', ',')}h`
 
+/** Peso: ultima pesata del periodo e variazione rispetto alla prima. */
+const weight = computed(() => {
+  const w = s.value.weights
+  if (!w.length) return null
+  const last = w[w.length - 1]
+  const diff = w.length > 1 ? Math.round((last.kg - w[0].kg) * 10) / 10 : null
+  return { last, diff, count: w.length }
+})
+const weightValues = computed(() => {
+  const byDay = new Map(s.value.weights.map((w) => [w.date, w.kg]))
+  return range.value.map((d) => byDay.get(d) ?? null)
+})
+const fmtDiff = (d: number) => (d === 0 ? 'invariato' : `${d > 0 ? '+' : '−'}${fmtWeight(Math.abs(d))}`)
+
 const empty = computed(() => s.value.logged === 0)
 const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
 </script>
@@ -70,7 +85,7 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
 
     <section v-if="empty" class="panel">
       <UiEmpty title="Ancora nessun dato in questo periodo" icon="sun">
-        Compila sonno, allenamento, alimentazione, brain, cura di sé e solidarietà dalla pagina <RouterLink :to="{ name: 'agenda-today' }">Oggi</RouterLink>: qui vedrai medie e costanza.
+        Compila sonno, peso, allenamento, alimentazione, brain, cura di sé e solidarietà dalla pagina <RouterLink :to="{ name: 'agenda-today' }">Oggi</RouterLink>: qui vedrai medie e costanza.
       </UiEmpty>
     </section>
 
@@ -106,6 +121,11 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
           <span class="kpi__value num">{{ s.solidarityCount }}<small> volte</small></span>
           <span class="kpi__hint">{{ s.solidarityMinutes ? `${fmtDuration(s.solidarityMinutes)} dedicate` : '—' }}</span>
         </div>
+        <div v-if="weight" class="kpi">
+          <span class="kpi__label">⚖️ Peso</span>
+          <span class="kpi__value num">{{ fmtWeight(weight.last.kg, false) }}<small> kg</small></span>
+          <span class="kpi__hint">{{ weight.diff === null ? `pesata del ${fmtDayMonth(weight.last.date)}` : `${fmtDiff(weight.diff)} nel periodo · ${weight.count} pesate` }}</span>
+        </div>
         <div class="kpi">
           <span class="kpi__label">✍️ Umore medio</span>
           <span class="kpi__value num">{{ s.mood ? MOODS[Math.round(s.mood) - 1].emoji : '—' }} <small>{{ fmt1(s.mood) }}</small></span>
@@ -136,6 +156,11 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
           <SleepChart :days="range" :values="sleepScores" color="--series-3" :format="(v) => String(Math.round(v))" :max="100" label="Punteggio sonno" />
         </section>
       </div>
+
+      <section v-if="weight && weight.count > 1" class="panel">
+        <h2 class="panel__title wb__ct">⚖️ Peso</h2>
+        <WeightChart :days="range" :values="weightValues" />
+      </section>
 
       <div class="wb__three">
         <section class="panel">

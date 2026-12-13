@@ -159,3 +159,18 @@ describe('categorie', () => {
     expect(c.solidarity.map((x) => x.name)).toEqual(['Nonna', 'Caritas'])
   })
 })
+
+describe('peso', () => {
+  it('normalizza il peso e lo conta come dato del giorno senza segnare sezioni', async () => {
+    const { normalizeWeight, fmtWeight } = await import('../daylog.js')
+    expect(normalizeWeight('62,45')).toBe(62.45)
+    expect(normalizeWeight(-1)).toBeNull()
+    expect(normalizeWeight('abc')).toBeNull()
+    expect(fmtWeight(62.45)).toBe('62,5 kg')
+    const e = { ...blankEntry('2026-12-10'), weight: 62.4 }
+    expect(filledSections(e).size).toBe(0)
+    expect(isEmptyEntry(e)).toBe(false)
+    expect(normalizeEntry({ date: '2026-12-10', weight: 62.4 } as Partial<DayEntry> & { date: string }).weight).toBe(62.4)
+    expect(summarize((d) => (d === '2026-12-10' ? e : null), '2026-12-01', '2026-12-13').weights).toEqual([{ date: '2026-12-10', kg: 62.4 }])
+  })
+})

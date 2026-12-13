@@ -3,6 +3,7 @@ import type { Rows, SyncedModuleDef } from '@/core/db/tableSync'
 import { legacyCopy } from '@/core/db/legacyCopy'
 import { day, int, isObj, optText, str, text } from '@/core/db/rowHelpers'
 import type { Goal, GoalStatus, Milestone } from './domain'
+import { normalizeRule } from './autoRules'
 
 export interface GoalsData {
   version: 1
@@ -33,6 +34,7 @@ export function goalsToRows(s: GoalsData): Rows {
       status: STATUSES.includes(g.status) ? g.status : 'active',
       created_at: g.createdAt || '2000-01-01T00:00:00Z',
       completed_at: g.completedAt || null,
+      auto_rule: normalizeRule(g.auto),
     })),
     goal_milestones: s.goals.flatMap((g) =>
       g.milestones.map((m, i) => ({
@@ -69,6 +71,7 @@ export function goalsFromRows(rows: Rows): GoalsData {
       status: (r.status as GoalStatus) ?? 'active',
       createdAt: str(r.created_at),
       completedAt: r.completed_at ? str(r.completed_at) : null,
+      ...(normalizeRule(r.auto_rule) ? { auto: normalizeRule(r.auto_rule) } : {}),
     }))
   return { version: 1, goals }
 }

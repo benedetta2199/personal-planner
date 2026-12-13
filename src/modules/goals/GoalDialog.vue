@@ -4,14 +4,36 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
+import UiSegmented from '@/core/ui/UiSegmented.vue'
 import { toast } from '@/core/ui/toast'
 import { uid } from '@/core/utils/persisted'
 import { GOAL_AREAS, safeUrl, type Goal } from './domain'
 import { useGoalsStore } from './store'
+import { AUTO_RULES, normalizeRule, ruleMeta, ruleTitle, type AutoRuleKind } from './autoRules'
+import { useAutoGoals } from './useAutoGoals'
 
 const props = defineProps<{ open: boolean; goal: Goal | null }>()
 const emit = defineEmits<{ close: [] }>()
 const store = useGoalsStore()
+const auto = useAutoGoals()
+
+type GoalMode = 'manual' | 'auto'
+const MODES: { value: GoalMode; label: string }[] = [
+  { value: 'manual', label: 'Con tappe' },
+  { value: 'auto', label: 'Automatico (finanze)' },
+]
+const mode = ref<GoalMode>('manual')
+const rule = reactive({ kind: 'category-cap' as string, category: '', amount: '' })
+const ruleOptions: ComboOption[] = AUTO_RULES.map((r) => ({ value: r.kind, label: r.label }))
+const categoryOptions = computed<ComboOption[]>(() => auto.categories.value.map((c) => ({ value: c, label: c })))
+const meta = computed(() => ruleMeta(rule.kind as AutoRuleKind) ?? AUTO_RULES[0])
+/** Importo scritto in euro («300» o «299,90») → centesimi. */
+const amountCents = computed(() => {
+  const n = Number(rule.amount.replace(/\./g, '').replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null
+})
+const builtRule = computed(() => (mode.value === 'auto' ? normalizeRule({ kind: rule.kind, category: rule.category, amount: amountCents.value }) : null))
+const titlePlaceholder = computed(() => (builtRule.value ? ruleTitle(builtRule.value, auto.money) : mode.value === 'auto' ? 'Es. Meno di 200 € al mese in Ristoranti' : 'Es. Correre una mezza maratona'))
 
 interface MilestoneForm { id: string; title: string; due: string; done: boolean }
 const form = reactive({ title: '', area: 'crescita', why: '', description: '', link: '', targetDate: '', manualProgress: 0, milestones: [] as MilestoneForm[] })
@@ -33,13 +55,17 @@ watch(
     form.targetDate = g?.targetDate ?? ''
     form.manualProgress = g?.manualProgress ?? 0
     form.milestones = (g?.milestones ?? []).map((m) => ({ ...m, due: m.due ?? '' }))
+    mode.value = g?.auto ? 'auto' : 'manual'
+    rule.kind = g?.auto?.kind ?? 'category-cap'
+    rule.category = g?.auto && 'category' in g.auto ? g.auto.category : ''
+    rule.amount = g?.auto && 'amount' in g.auto ? String(g.auto.amount / 100).replace('.', ',') : ''
   },
   { immediate: true },
 )
 
 const areaOptions: ComboOption[] = GOAL_AREAS.map((a) => ({ value: a.id, label: a.label, emoji: a.emoji }))
 const linkInvalid = computed(() => !!form.link.trim() && !safeUrl(form.link))
-const valid = computed(() => !!form.title.trim() && !linkInvalid.value)
+const valid = computed(() => (mode.value === 'auto' ? !!builtRule.value : !!form.title.trim()) && !linkInvalid.value)
 
 function addMilestone() {
   const t = newMilestone.value.trim()
@@ -56,15 +82,17 @@ function move(i: number, d: number) {
 
 function save() {
   if (!valid.value) return
+  const isAuto = mode.value === 'auto' && !!builtRule.value
   const draft = {
-    title: form.title.trim(),
-    area: form.area,
+    title: form.title.trim() || (isAuto ? ruleTitle(builtRule.value!, auto.money) : ''),
+    area: isAuto ? 'finanze' : form.area,
+    auto: isAuto ? builtRule.value : null,
     why: form.why.trim() || undefined,
     description: form.description.trim() || undefined,
     link: safeUrl(form.link) ?? undefined,
     targetDate: form.targetDate || null,
     manualProgress: Math.min(100, Math.max(0, Number(form.manualProgress) || 0)),
-    milestones: form.milestones.filter((m) => m.title.trim()).map((m) => ({ ...m, title: m.title.trim(), due: m.due || null })),
+    milestones: isAuto ? [] : form.milestones.filter((m) => m.title.trim()).map((m) => ({ ...m, title: m.title.trim(), due: m.due || null })),
   }
   if (props.goal) store.update(props.goal.id, draft)
   else store.add(draft)
@@ -86,12 +114,33 @@ function remove() {
 <template>
   <UiDialog :open="open" :title="goal ? 'Modifica obiettivo' : 'Nuovo obiettivo'" :width="620" guard @close="emit('close')">
     <form id="goal-form" class="gf" @submit.prevent="save">
+      <UiSegmented v-model="mode" :options="MODES" label="Tipo di obiettivo" class="gf__mode" />
+
+      <fieldset v-if="mode === 'auto'" class="gf__auto">
+        <legend class="sr-only">Regola automatica</legend>
+        <p class="muted small">Ogni mese l'app controlla i movimenti delle Finanze e segna se la regola è stata rispettata.</p>
+        <div class="gf__field">
+          <span>Regola mensile</span>
+          <UiCombobox v-model="rule.kind" :options="ruleOptions" label="Regola mensile" />
+        </div>
+        <div v-if="meta.needsCategory || meta.needsAmount" class="gf__grid">
+          <div v-if="meta.needsCategory" class="gf__field">
+            <span>Categoria di spesa</span>
+            <UiCombobox v-model="rule.category" :options="categoryOptions" label="Categoria di spesa" allow-create :empty-text="'Nessuna categoria di spesa'" />
+          </div>
+          <label v-if="meta.needsAmount" class="gf__field">
+            <span>{{ rule.kind === 'save-min' ? 'Almeno' : 'Al massimo' }} ({{ auto.baseCurrency.value }} al mese)</span>
+            <input v-model="rule.amount" class="input num" inputmode="decimal" placeholder="Es. 200" autocomplete="off" />
+          </label>
+        </div>
+      </fieldset>
+
       <label class="gf__field">
-        <span>Obiettivo</span>
-        <input v-model="form.title" class="input" placeholder="Es. Correre una mezza maratona" required maxlength="140" autocomplete="off" />
+        <span>Obiettivo <em v-if="mode === 'auto'" class="muted">(facoltativo: si propone dalla regola)</em></span>
+        <input v-model="form.title" class="input" :placeholder="titlePlaceholder" :required="mode === 'manual'" maxlength="140" autocomplete="off" />
       </label>
       <div class="gf__grid">
-        <div class="gf__field">
+        <div v-if="mode === 'manual'" class="gf__field">
           <span>Area</span>
           <UiCombobox v-model="form.area" :options="areaOptions" label="Area" />
         </div>
@@ -114,7 +163,7 @@ function remove() {
         <small v-if="linkInvalid" class="gf__err">Indirizzo non valido: usa un link che inizi con http:// o https://</small>
       </label>
 
-      <fieldset class="gf__ms">
+      <fieldset v-if="mode === 'manual'" class="gf__ms">
         <legend>Tappe</legend>
         <ol v-if="form.milestones.length">
           <li v-for="(m, i) in form.milestones" :key="m.id">
@@ -134,7 +183,7 @@ function remove() {
         <p class="muted small">Le tappe con una data compaiono anche nel calendario dell'Agenda.</p>
       </fieldset>
 
-      <label v-if="!form.milestones.length" class="gf__field">
+      <label v-if="mode === 'manual' && !form.milestones.length" class="gf__field">
         <span>Avanzamento manuale: <strong class="num">{{ form.manualProgress }}%</strong></span>
         <input v-model.number="form.manualProgress" type="range" min="0" max="100" step="5" />
       </label>
@@ -153,6 +202,8 @@ function remove() {
 .gf__field em { font-style: normal; }
 .gf__field .input { font-size: 0.95rem; color: var(--text-primary); }
 .gf__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.gf__mode { align-self: flex-start; }
+.gf__auto { border: 0; margin: 0; padding: 14px; border-radius: var(--radius); background: var(--surface-2); display: flex; flex-direction: column; gap: 12px; }
 .gf__ms { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .gf__ms legend { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 6px; padding: 0; }
 .gf__ms ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

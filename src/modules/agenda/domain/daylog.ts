@@ -72,6 +72,8 @@ export interface DayEntry {
   brain: BrainActivity[]
   care: CareLog
   solidarity: SolidarityActivity[]
+  /** Peso del giorno in kg (facoltativo, non è una sezione: non conta per «giornata completa»). */
+  weight: number | null
   updatedAt: string
 }
 
@@ -227,6 +229,7 @@ export const blankEntry = (date: IsoDay): DayEntry => ({
   brain: [],
   care: emptyCare(),
   solidarity: [],
+  weight: null,
   updatedAt: new Date().toISOString(),
 })
 
@@ -234,6 +237,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const time = (v: unknown) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null)
+/** Peso plausibile in kg, arrotondato ai centesimi; null altrimenti. */
+export function normalizeWeight(v: unknown): number | null {
+  const n = typeof v === 'string' ? Number(v.replace(',', '.')) : v
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n >= 1000) return null
+  return Math.round(n * 100) / 100
+}
 const arr = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : [])
 
 /** Prime versioni: categorie «brain» come codici, pasti separati, cura di sé come tre interruttori. */
@@ -275,6 +284,7 @@ export function normalizeEntry(raw: Partial<DayEntry> & { date: IsoDay }): DayEn
     brain: arr(r.brain).map((b) => ({ id: str(b.id), category: str(b.category) || OLD_BRAIN[str(b.kind)] || 'Altro', title: str(b.title), minutes: num(b.minutes), notes: str(b.notes) })),
     care: careItems(r.care),
     solidarity: arr(r.solidarity).map((x) => ({ id: str(x.id), what: str(x.what), minutes: num(x.minutes), notes: str(x.notes) })),
+    weight: normalizeWeight(r.weight),
     updatedAt: str(r.updatedAt) || new Date().toISOString(),
   }
 }
@@ -298,7 +308,7 @@ export function filledSections(e: DayEntry): Set<SectionId> {
   return out
 }
 
-export const isEmptyEntry = (e: DayEntry) => filledSections(e).size === 0
+export const isEmptyEntry = (e: DayEntry) => filledSections(e).size === 0 && e.weight === null
 
 /** Copia da salvare: senza righe lasciate vuote negli elenchi. */
 export function compactEntry(e: DayEntry): DayEntry {
@@ -363,6 +373,9 @@ export function sleepLabel(score: number | null): string {
 const avg = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null)
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
 
+/** Peso con la virgola e al massimo un decimale («62,4 kg»). */
+export const fmtWeight = (kg: number | null, unit = true) => (kg === null ? '—' : `${(Math.round(kg * 10) / 10).toFixed(1).replace('.', ',')}${unit ? ' kg' : ''}`)
+
 export interface PeriodSummary {
   days: number
   /** Giorni con almeno un dato. */
@@ -388,6 +401,8 @@ export interface PeriodSummary {
   solidarityCount: number
   solidarityMinutes: number
   solidarityByWhat: { what: string; count: number; minutes: number }[]
+  /** Pesate nel periodo, dalla più vecchia. */
+  weights: { date: IsoDay; kg: number }[]
 }
 
 /** Riepilogo del periodo `from`–`to` (inclusi). */
@@ -466,6 +481,10 @@ export function summarize(get: (d: IsoDay) => DayEntry | null, from: IsoDay, to:
     solidarityCount: solidarity.length,
     solidarityMinutes: sum(solidarity.map((s) => s.minutes ?? 0)),
     solidarityByWhat: [...byWhat.values()].sort((a, b) => b.count - a.count),
+    weights: list
+      .filter((e) => e.weight !== null)
+      .map((e) => ({ date: e.date, kg: e.weight! }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
   }
 }
 
