@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { themeId } from '../theme/theme'
 import {
   BarController,
   BarElement,
@@ -46,11 +47,13 @@ function readTheme(): ChartTheme {
   }
 }
 
-/** Tema reattivo dei grafici: si aggiorna quando cambia lo schema chiaro/scuro. */
+/** Tema reattivo dei grafici: si aggiorna quando cambia lo schema chiaro/scuro o la palette dell'app. */
 export function useChartTheme() {
   const theme = ref<ChartTheme>(readTheme())
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
   const update = () => (theme.value = readTheme())
+  // L'attributo data-theme è già cambiato quando parte il watcher: i token si rileggono aggiornati.
+  watch(themeId, update)
   onMounted(() => mq.addEventListener('change', update))
   onBeforeUnmount(() => mq.removeEventListener('change', update))
   return theme

@@ -183,7 +183,7 @@ function save() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="selling ? 'Vendita' : isSaveback ? 'Saveback' : 'Nuovo acquisto'" :width="560" @close="emit('close')">
+  <UiDialog :open="open" :title="selling ? 'Vendita' : isSaveback ? 'Saveback' : 'Nuovo acquisto'" :width="560" guard @close="emit('close')">
     <form id="purchase-form" class="pd" :class="{ 'pd--sell': selling, 'pd--sb': isSaveback }" @submit.prevent="save">
       <UiSegmented
         v-if="!selling"

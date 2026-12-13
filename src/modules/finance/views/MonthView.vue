@@ -236,10 +236,10 @@ function onSaved(op: Operation | null) {
   display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 24px 0 18px;
   border: 0; border-radius: 999px; background: var(--ink); color: var(--brand);
   font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
-  box-shadow: 0 6px 18px rgba(27, 92, 85, 0.28);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ink) 28%, transparent);
   transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
-.mv__add:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 10px 24px rgba(27, 92, 85, 0.32); }
+.mv__add:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 32%, transparent); }
 .mv__add:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .mv__top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 /* Le due card si dividono in parti uguali l'altezza della colonna (pari a quella degli investimenti). */

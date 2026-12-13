@@ -193,7 +193,7 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 .dp__day:hover, .dp__day[data-highlighted] { background: var(--brand-soft); }
 .dp__day:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .dp__day[data-today]:not([data-selected]) { font-weight: 700; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.dp__day[data-selected] { background: var(--ink); color: #fff; font-weight: 650; box-shadow: 0 4px 10px rgba(34, 64, 95, 0.35); }
+.dp__day[data-selected] { background: var(--ink); color: #fff; font-weight: 650; box-shadow: 0 4px 10px color-mix(in srgb, var(--ink) 35%, transparent); }
 .dp__day[data-selected]:hover { transform: scale(1.04); }
 .dp__day[data-outside-view] { color: var(--text-muted); opacity: 0.45; }
 .dp__day[data-disabled], .dp__day[data-unavailable] { opacity: 0.3; pointer-events: none; }

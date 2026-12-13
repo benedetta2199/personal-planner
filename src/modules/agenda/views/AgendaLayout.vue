@@ -5,6 +5,8 @@ import UiPageHeader from '@/core/ui/UiPageHeader.vue'
 import UiTabNav from '@/core/ui/UiTabNav.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
+import UiSkeleton from '@/core/ui/UiSkeleton.vue'
+import { awaitingFirstLoad } from '@/core/db/tableSync'
 import { fmtLongDay } from '@/core/utils/dates'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import CommitmentDialog from '../components/CommitmentDialog.vue'
@@ -27,6 +29,12 @@ const current = computed(() => tabOfPage(String(route.name ?? '')))
 const subPages = computed(() => (current.value && current.value.pages.length > 1 ? current.value.pages : []))
 const onCalendar = computed(() => route.name === 'agenda-calendar')
 
+/** Primo accesso da questo dispositivo: la forma della pagina finché i suoi dati non arrivano dal database. */
+const firstLoad = computed(() => {
+  const name = route.name
+  return awaitingFirstLoad(...(name === 'goals' ? ['goals'] : name === 'habits' ? ['habits'] : ['agenda', 'journal']))
+})
+
 /** «+» su mobile: in Eventi crea subito un evento, altrove apre tutte le scelte. Le viste con un'azione propria la sostituiscono. */
 usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento', run: () => store.openEditor({ kind: 'event' }) } : { label: 'Aggiungi', menu: items.value }))
 </script>
@@ -47,7 +55,8 @@ usePrimaryAction(() => (route.name === 'agenda-events' ? { label: 'Nuovo evento'
     <UiAlert v-if="store.saveFailed" tone="critical" title="Salvataggio non riuscito">
       Il browser non permette di salvare i dati (spazio pieno o modalità privata): le ultime modifiche andranno perse alla chiusura.
     </UiAlert>
-    <RouterView />
+    <UiSkeleton v-if="firstLoad" variant="page" label="Caricamento dell'agenda dal database…" />
+    <RouterView v-else />
     <CommitmentDialog />
     <GameCelebration />
   </div>

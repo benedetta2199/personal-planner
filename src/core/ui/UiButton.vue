@@ -17,7 +17,10 @@ withDefaults(
 
 <template>
   <button :type="type" class="btn" :class="[`btn--${variant}`, `btn--${size}`]" :disabled="disabled || loading" :aria-busy="loading || undefined">
-    <UiIcon v-if="icon" :name="icon" :size="size === 'sm' ? 15 : 17" :class="{ spin: loading && icon === 'refresh' }" />
+    <!-- In attesa: l'icona «aggiorna» gira; le altre (o nessuna) lasciano il posto a una rotellina. -->
+    <!-- <i> e non <span>: i pulsanti a sola icona si riconoscono dall'assenza di <span> (vedi sotto). -->
+    <i v-if="loading && icon !== 'refresh'" class="btn__spinner" :class="`btn__spinner--${size}`" aria-hidden="true" />
+    <UiIcon v-else-if="icon" :name="icon" :size="size === 'sm' ? 15 : 17" :class="{ spin: loading && icon === 'refresh' }" />
     <span v-if="$slots.default"><slot /></span>
   </button>
 </template>
@@ -52,6 +55,8 @@ withDefaults(
 .btn--ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .spin { animation: spin 0.9s linear infinite; }
+.btn__spinner { width: 15px; height: 15px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; }
+.btn__spinner--sm { width: 13px; height: 13px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spin, .btn__spinner { animation: none; } .btn__spinner { border-right-color: currentColor; opacity: 0.5; } }
 </style>

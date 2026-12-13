@@ -7,8 +7,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#efeee9" />
     <title>Growth Planner</title>
+    <script>
+      // Palette scelta su questo dispositivo (src/core/theme/theme.ts), già per la schermata d'avvio.
+      try {
+        var t = JSON.parse(localStorage.getItem('gp.theme') || 'null')
+        if (t && t !== 'giardino') document.documentElement.dataset.theme = t
+      } catch (e) {}
+    </script>
+    <style>
+      /* Schermata d'avvio: visibile finché la prima pagina non è pronta (la toglie src/main.ts).
+         I colori ripetono --page, --brand e --ink delle palette (tokens.css, themes.css). */
+      html { background: #efeee9; }
+      html[data-theme='mare'] { background: #eceff3; }
+      html[data-theme='confetto'] { background: #f5f1ef; }
+      html[data-theme='primavera'] { background: #f1f1ea; }
+      #boot {
+        position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center;
+        background: inherit; transition: opacity 0.3s ease;
+        --boot-brand: #c2e4df; --boot-ink: #1b5c55;
+      }
+      html[data-theme='mare'] #boot { --boot-brand: #a7d2e4; --boot-ink: #203888; }
+      html[data-theme='confetto'] #boot { --boot-brand: #cac0e3; --boot-ink: #4e4382; }
+      html[data-theme='primavera'] #boot { --boot-brand: #bfe0ea; --boot-ink: #2e5869; }
+      #boot.is-done { opacity: 0; pointer-events: none; }
+      .boot__logo {
+        width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center;
+        background: var(--boot-brand); color: var(--boot-ink);
+        animation: boot-breathe 1.6s ease-in-out infinite;
+      }
+      .boot__bar { width: 72px; height: 3px; margin: 18px auto 0; border-radius: 3px; overflow: hidden; background: var(--boot-brand); }
+      .boot__bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--boot-ink); animation: boot-slide 1.1s ease-in-out infinite; }
+      @keyframes boot-breathe { 50% { transform: scale(0.94); } }
+      @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) { .boot__logo, .boot__bar::after { animation: none; } }
+    </style>
   </head>
   <body>
+    <div id="boot" role="status" aria-label="Caricamento di Growth Planner…">
+      <div>
+        <div class="boot__logo" aria-hidden="true">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6" /></svg>
+        </div>
+        <div class="boot__bar" aria-hidden="true"></div>
+      </div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

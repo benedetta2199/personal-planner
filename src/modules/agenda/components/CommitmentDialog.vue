@@ -10,6 +10,7 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
+import { toast } from '@/core/ui/toast'
 import { addDaysTo, daysBetween, fmtShortDay, isoWeekday, WEEKDAY_SHORT } from '@/core/utils/dates'
 import { CATEGORIES, REMIND_OPTIONS, remindLabel } from '../domain/catalog'
 import { isValidDay, previewDates, recurrenceLabel, UNIT_LABEL, type CommitmentKind, type RepeatUnit, type ScheduleMode } from '../domain/recurrence'
@@ -142,13 +143,14 @@ function remove() {
     confirmDelete.value = true
     return
   }
-  store.remove(ed.commitment.id)
+  const undo = store.remove(ed.commitment.id)
   store.closeEditor()
+  toast({ message: `${isEvent.value ? 'Evento eliminato' : 'Task eliminato'}: «${ed.commitment.title}»`, icon: 'trash', action: { label: 'Annulla', run: undo } })
 }
 </script>
 
 <template>
-  <UiDialog :open="ed.open" :title="`${ed.commitment ? 'Modifica' : 'Nuovo'} ${isEvent ? 'evento' : 'task'}`" :width="600" @close="store.closeEditor()">
+  <UiDialog :open="ed.open" :title="`${ed.commitment ? 'Modifica' : 'Nuovo'} ${isEvent ? 'evento' : 'task'}`" :width="600" guard @close="store.closeEditor()">
     <form id="commitment-form" class="cf" @submit.prevent="save">
       <UiSegmented v-model="form.kind" :options="KINDS" label="Tipo" class="cf__kind" />
       <p class="muted small cf__kindhint">

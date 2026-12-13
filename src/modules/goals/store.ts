@@ -25,8 +25,15 @@ export const useGoalsStore = defineStore('goals', () => {
     const g = byId(id)
     if (g) Object.assign(g, { ...d, milestones: withIds(d.milestones) })
   }
-  function remove(id: string) {
+  /** Elimina l'obiettivo; restituisce la funzione che lo rimette com'era («Annulla»). */
+  function remove(id: string): () => void {
+    const at = state.value.goals.findIndex((g) => g.id === id)
+    if (at < 0) return () => {}
+    const removed = state.value.goals[at]
     state.value.goals = state.value.goals.filter((g) => g.id !== id)
+    return () => {
+      if (!byId(id)) state.value.goals.splice(Math.min(at, state.value.goals.length), 0, removed)
+    }
   }
   function setStatus(id: string, status: GoalStatus) {
     const g = byId(id)

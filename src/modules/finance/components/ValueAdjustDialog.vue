@@ -76,7 +76,7 @@ function save() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="position ? `Allinea valore · ${plainName(position.name)}` : 'Allinea valore'" :width="460" @close="emit('close')">
+  <UiDialog :open="open" :title="position ? `Allinea valore · ${plainName(position.name)}` : 'Allinea valore'" :width="460" guard @close="emit('close')">
     <form v-if="position" id="value-adjust" class="va" @submit.prevent="save">
       <p class="muted small">
         Inserisci il valore che vedi nell'app del broker. La differenza con il valore calcolato (costi nascosti, arrotondamenti)

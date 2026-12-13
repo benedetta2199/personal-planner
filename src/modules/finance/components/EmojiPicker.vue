@@ -54,7 +54,7 @@ function useCustom() {
     <PopoverContent class="ep__pop" side="bottom" align="start" :side-offset="8" :collision-padding="12">
       <label class="ep__search">
         <UiIcon name="search" :size="15" />
-        <input v-model="query" placeholder="Cerca (es. casa, cibo…)" aria-label="Cerca emoji" />
+        <input v-model="query" placeholder="Cerca (es. casa, cibo…)" aria-label="Cerca emoji" data-no-dirty />
       </label>
       <div class="ep__grid" role="listbox" :aria-label="label">
         <button

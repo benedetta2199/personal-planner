@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { confirmDialog } from '@/core/ui/confirm'
+import { toast } from '@/core/ui/toast'
 import { computed, reactive, ref, watch } from 'vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiBadge from '@/core/ui/UiBadge.vue'
@@ -172,7 +173,10 @@ async function removeFromSheet(item: ReconciliationItem) {
   const what = `${formatDate(op.date)} · ${formatMoney(op.amount, op.currency)}${op.description ? ` · ${op.description}` : ''}`
   const ok = await confirmDialog({ title: 'Eliminare il movimento?', message: `${what}\n\nIl movimento verrà eliminato.`, confirmLabel: 'Elimina', danger: true })
   if (!ok) return
-  void run(item, () => store.deleteOperation(op))
+  void run(item, async () => {
+    const undo = await store.deleteOperation(op)
+    toast({ message: 'Movimento eliminato', icon: 'trash', action: { label: 'Annulla', run: undo } })
+  })
 }
 
 // ---- Finestra di inserimento/modifica -------------------------------------------

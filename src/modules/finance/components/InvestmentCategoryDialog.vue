@@ -54,7 +54,7 @@ function save() {
 </script>
 
 <template>
-  <UiDialog :open="open" title="Nuova categoria di investimento" :width="480" @close="emit('close')">
+  <UiDialog :open="open" title="Nuova categoria di investimento" :width="480" guard @close="emit('close')">
     <form id="inv-cat-form" class="icat" @submit.prevent="save">
       <div class="icat__row">
         <EmojiPicker v-model="icon" label="Emoji della categoria" :size="44" />

@@ -1,0 +1,145 @@
+/* Palette alternative (scelta in «Colori dell'app», vedi core/theme/).
+ * Ogni tema ridefinisce gli stessi token della palette standard (tokens.css); il resto dell'app
+ * usa solo i token, quindi cambia colore da sé. Verde e rosso di saldi e avvisi restano quelli
+ * standard in ogni tema: hanno un significato (crescita / perdita), non sono decorazione.
+ *
+ * Per ogni tema:
+ *  - --ink è abbastanza scuro da reggere il testo --brand sopra (pulsanti principali, ≥ 4.5:1);
+ *  - --accent (link, focus, caselle) resta leggibile su bianco (≥ 4.5:1);
+ *  - le serie dei grafici sono le tinte della palette, un poco più piene dove erano troppo chiare
+ *    per stare su fondo bianco; le prime quattro seguono i flussi come nella palette standard
+ *    (1 investimenti, 2 entrate, 3 uscite aggiuntive, 4 uscite necessarie). */
+
+/* Mare: #203888 · #518DDD · #A7D2E4 · #F5D7A3 · #E19C66 */
+:root[data-theme='mare'] {
+  --brand: #a7d2e4;
+  --brand-strong: #8cc3db;
+  --brand-soft: #e7f2f8;
+  --brand-tile: #c9e3ef;
+  --on-brand: #172b66;
+  --ink: #203888;
+  --ink-hover: #2a469e;
+  --orange: #d9834b;
+
+  --page: #eceff3;
+  --surface-2: #f4f6f9;
+  --border: #e0e5ec;
+  --border-strong: #cbd3de;
+  --text-primary: #141b2c;
+  --text-secondary: #434c61;
+  --text-muted: #7f889b;
+  --grid: #eceff3;
+  --axis: #cbd3de;
+  --accent: #3a68c0;
+
+  --series-1: #518ddd;
+  --series-2: #7db9d4;
+  --series-3: #ebc07e;
+  --series-4: #e19c66;
+  --series-5: #203888;
+  --series-6: #b8642f;
+  --series-7: #2f8fa6;
+  --series-8: #8fa3d8;
+  --series-other: #adb2ba;
+
+  --corr-negative: #8fbbea;
+  --corr-mid: #eff1f4;
+  --corr-positive: #ecb68c;
+
+  --flow-income: #7db9d4;
+  --flow-necessary: #e19c66;
+  --flow-additional: #ebc07e;
+  --flow-investment: #518ddd;
+}
+
+/* Confetto: #F9EBA7 · #FBD6BE · #F6C0CE · #CAC0E3 · #ABDAEC (pastelli; inchiostro viola scuro) */
+:root[data-theme='confetto'] {
+  --brand: #cac0e3;
+  --brand-strong: #b9acdb;
+  --brand-soft: #f2eff9;
+  --brand-tile: #ded6ef;
+  --on-brand: #362b63;
+  --ink: #4e4382;
+  --ink-hover: #5c509a;
+  --orange: #d76f8b;
+
+  --page: #f5f1ef;
+  --surface-2: #faf7f6;
+  --border: #ece5e3;
+  --border-strong: #dbd2d0;
+  --text-primary: #221d2c;
+  --text-secondary: #4f485e;
+  --text-muted: #8b8396;
+  --grid: #f3eeec;
+  --axis: #dbd2d0;
+  --accent: #6a5bb0;
+
+  --series-1: #9d8fd0;
+  --series-2: #7fc3dd;
+  --series-3: #f4b48c;
+  --series-4: #ec94ab;
+  --series-5: #4e4382;
+  --series-6: #e3c95a;
+  --series-7: #c2678a;
+  --series-8: #4f9bb9;
+  --series-other: #b5adb3;
+
+  --corr-negative: #8fcbe2;
+  --corr-mid: #f4f0ee;
+  --corr-positive: #f0a3b7;
+
+  --flow-income: #7fc3dd;
+  --flow-necessary: #ec94ab;
+  --flow-additional: #f4b48c;
+  --flow-investment: #9d8fd0;
+}
+
+/* Primavera: #46788E · #78B7C9 · #F6E093 · #E58B7B · #97B319 */
+:root[data-theme='primavera'] {
+  --brand: #bfe0ea;
+  --brand-strong: #a5d2e0;
+  --brand-soft: #eaf4f7;
+  --brand-tile: #d3eaf1;
+  --on-brand: #1d4150;
+  --ink: #2e5869;
+  --ink-hover: #3a6a7e;
+  --orange: #d9705d;
+
+  --page: #f1f1ea;
+  --surface-2: #f7f7f1;
+  --border: #e6e5dc;
+  --border-strong: #d3d2c6;
+  --text-primary: #172327;
+  --text-secondary: #44535a;
+  --text-muted: #838e92;
+  --grid: #f1f1ea;
+  --axis: #d3d2c6;
+  --accent: #3b7d96;
+
+  --series-1: #5fa3b8;
+  --series-2: #97b319;
+  --series-3: #f0d36e;
+  --series-4: #e58b7b;
+  --series-5: #2e5869;
+  --series-6: #46788e;
+  --series-7: #b65c4c;
+  --series-8: #6c8410;
+  --series-other: #b0b0a6;
+
+  --corr-negative: #8cc4d4;
+  --corr-mid: #f2f1eb;
+  --corr-positive: #eb9a8c;
+
+  --flow-income: #97b319;
+  --flow-necessary: #e58b7b;
+  --flow-additional: #f0d36e;
+  --flow-investment: #5fa3b8;
+}
+
+/* Cambio di palette: per un istante i colori sfumano invece di scattare (vedi theme.ts). */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition: background-color 0.4s ease, border-color 0.4s ease, color 0.4s ease, fill 0.4s ease, stroke 0.4s ease !important;
+}

@@ -4,6 +4,7 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
+import { toast } from '@/core/ui/toast'
 import { uid } from '@/core/utils/persisted'
 import { GOAL_AREAS, safeUrl, type Goal } from './domain'
 import { useGoalsStore } from './store'
@@ -75,13 +76,15 @@ function remove() {
     confirmDelete.value = true
     return
   }
-  store.remove(props.goal.id)
+  const { title } = props.goal
+  const undo = store.remove(props.goal.id)
   emit('close')
+  toast({ message: `Obiettivo eliminato: «${title}»`, icon: 'trash', action: { label: 'Annulla', run: undo } })
 }
 </script>
 
 <template>
-  <UiDialog :open="open" :title="goal ? 'Modifica obiettivo' : 'Nuovo obiettivo'" :width="620" @close="emit('close')">
+  <UiDialog :open="open" :title="goal ? 'Modifica obiettivo' : 'Nuovo obiettivo'" :width="620" guard @close="emit('close')">
     <form id="goal-form" class="gf" @submit.prevent="save">
       <label class="gf__field">
         <span>Obiettivo</span>

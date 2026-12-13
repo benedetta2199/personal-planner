@@ -8,11 +8,14 @@ import { useRoute } from 'vue-router'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiConfirmHost from '@/core/ui/UiConfirmHost.vue'
+import UiToastHost from '@/core/ui/UiToastHost.vue'
 import { readJson, writeJson } from '@/core/utils/storage'
 import AppSidebar from './shell/AppSidebar.vue'
 import AppTabBar from './shell/AppTabBar.vue'
 import AppUpdate from './shell/AppUpdate.vue'
 import AppSwipeHint from './shell/AppSwipeHint.vue'
+import AppThemeDialog from './shell/AppThemeDialog.vue'
+import AppRouteProgress from './shell/AppRouteProgress.vue'
 import { useSyncStatus } from './shell/useSyncStatus'
 import { usePageSwipe } from './shell/usePageSwipe'
 import { startDbSync } from './sync/dbSync'
@@ -86,7 +89,10 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
     </main>
     <AppTabBar class="shell__tabbar" />
     <AppSwipeHint :hint="swipeHint" />
+    <AppThemeDialog />
   </div>
+  <AppRouteProgress />
+  <UiToastHost />
   <UiConfirmHost />
   <AppUpdate />
 </template>

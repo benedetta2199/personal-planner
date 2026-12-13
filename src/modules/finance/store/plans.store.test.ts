@@ -38,3 +38,30 @@ describe('PAC: generazione delle voci', () => {
     expect(ledger.runPlans('2026-12-31', new Set(), name, eur)).toBe(0)
   })
 })
+
+describe('Eliminazione con «Annulla»', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  const entry = (description: string) =>
+    ({ kind: 'expense', expenseType: 'necessary', date: '2026-11-10', account: 'Conto', category: 'Casa', subcategory: '', description, amount: 1000, currency: 'EUR' }) as const
+
+  it('rimette il movimento al suo posto, una volta sola', () => {
+    const ledger = useLedgerStore()
+    ledger.state.entries = []
+    const [a, b, c] = ['Affitto', 'Bolletta', 'Spesa'].map((d) => ledger.addEntry(entry(d)))
+    const undo = ledger.removeEntry(b.id)
+    expect(ledger.state.entries.map((e) => e.id)).toEqual([a.id, c.id])
+    undo()
+    expect(ledger.state.entries.map((e) => e.id)).toEqual([a.id, b.id, c.id])
+    undo()
+    expect(ledger.state.entries).toHaveLength(3)
+  })
+
+  it('un id che non esiste non fa niente', () => {
+    const ledger = useLedgerStore()
+    ledger.state.entries = []
+    ledger.addEntry(entry('Affitto'))
+    ledger.removeEntry('nessuno')()
+    expect(ledger.state.entries).toHaveLength(1)
+  })
+})

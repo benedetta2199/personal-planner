@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './themes.css';
 
 *,
 *::before,
@@ -157,6 +158,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 input[type='checkbox']:checked { animation: check-pop 0.28s var(--ease-spring); }
 
 .pill { transition: background var(--dur-fast) ease, color var(--dur-fast) ease; }
+
+/* Scheletri di caricamento (core/ui/UiSkeleton.vue): forme del contenuto in arrivo, con un riflesso che scorre. */
+.sk {
+  display: block;
+  border-radius: 7px;
+  background:
+    linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--surface) 75%, transparent) 50%, transparent 70%)
+      0 0 / 250% 100% no-repeat,
+    color-mix(in srgb, var(--border) 80%, var(--surface));
+  animation: sk-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes sk-shimmer { from { background-position: 150% 0, 0 0; } to { background-position: -50% 0, 0 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

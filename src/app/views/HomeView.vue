@@ -3,6 +3,8 @@
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
+import UiSkeleton from '@/core/ui/UiSkeleton.vue'
+import { awaitingFirstLoad } from '@/core/db/tableSync'
 import { useAuthStore } from '@/app/auth/authStore'
 import type { IconName } from '@/core/ui/icons'
 import { addDaysTo, fmtLongDay, fmtMonthYear, fmtShortDay, isoWeekday, relativeDays, todayDay, WEEKDAY_LETTERS } from '@/core/utils/dates'
@@ -36,6 +38,15 @@ async function logout() {
 }
 
 const today = computed(() => agenda.today)
+
+/** Moduli senza ancora dati su questo dispositivo (primo accesso): i loro riquadri mostrano lo scheletro. */
+const waiting = computed(() => ({
+  finance: finance.source !== 'demo' && awaitingFirstLoad('finance'),
+  agenda: awaitingFirstLoad('agenda'),
+  journal: awaitingFirstLoad('journal'),
+  goals: awaitingFirstLoad('goals'),
+  habits: awaitingFirstLoad('habits'),
+}))
 const greeting = computed(() => {
   const h = new Date().getHours()
   return h < 5 ? 'Buonanotte' : h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'
@@ -187,7 +198,10 @@ const journalStreak = computed(() => {
         <p class="hero__date">{{ fmtLongDay(today) }}</p>
         <h1>{{ greeting }}</h1>
       </div>
-      <nav class="hero__pills" aria-label="La tua giornata">
+      <div v-if="waiting.agenda || waiting.habits || waiting.journal" class="hero__pills" role="status" aria-label="Caricamento della giornata…">
+        <span v-for="i in 4" :key="i" class="sk hero__skpill" :style="{ width: `${[150, 120, 130, 140][i - 1]}px` }" aria-hidden="true" />
+      </div>
+      <nav v-else class="hero__pills" aria-label="La tua giornata">
         <RouterLink :to="{ name: 'agenda-today' }" class="pill">
           <UiIcon name="calendar" :size="16" />
           <span><strong class="num">{{ todayOpen.length }}</strong> {{ todayOpen.length === 1 ? 'impegno' : 'impegni' }} oggi</span>
@@ -246,9 +260,10 @@ const journalStreak = computed(() => {
             </div>
           </div>
         </div>
+        <UiSkeleton v-else-if="waiting.finance" variant="lines" :count="4" label="Caricamento delle finanze…" />
         <div v-else class="empty">
-          <UiIcon :name="finance.syncing ? 'refresh' : 'wallet'" :class="{ spin: finance.syncing }" />
-          {{ finance.syncing ? 'Caricamento delle finanze…' : 'Nessun dato finanziario.' }}
+          <UiIcon name="wallet" />
+          {{ finance.loading ? 'Le finanze arrivano appena il database risponde.' : 'Nessun dato finanziario.' }}
         </div>
 
         <nav class="links" aria-label="Pagine Finanze">
@@ -263,6 +278,8 @@ const journalStreak = computed(() => {
           <h2 id="h-agenda">Agenda</h2>
           <RouterLink :to="{ name: 'agenda-today' }" class="tile__open" aria-label="Apri Agenda"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
+        <UiSkeleton v-if="waiting.agenda" variant="list" :count="3" label="Caricamento dell'agenda…" />
+        <template v-else>
         <div class="counters">
           <div><strong class="num">{{ todayOpen.length }}</strong><span>oggi</span></div>
           <div :class="{ 'is-warn': agenda.overdue.length }"><strong class="num">{{ agenda.overdue.length }}</strong><span>in ritardo</span></div>
@@ -281,6 +298,7 @@ const journalStreak = computed(() => {
           </li>
         </ul>
         <div v-else class="empty"><UiIcon name="sun" />Niente in programma nelle prossime due settimane.</div>
+        </template>
         <nav class="links" aria-label="Pagine Agenda">
           <RouterLink v-for="l in agendaLinks" :key="l.label" :to="l.to" class="link"><UiIcon :name="l.icon" :size="15" />{{ l.label }}</RouterLink>
         </nav>
@@ -293,7 +311,8 @@ const journalStreak = computed(() => {
           <h2 id="h-well">Benessere</h2>
           <RouterLink :to="{ name: 'agenda-wellbeing' }" class="tile__open" aria-label="Apri Benessere"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
-        <div class="well">
+        <UiSkeleton v-if="waiting.journal" variant="lines" :count="5" label="Caricamento del benessere…" />
+        <div v-else class="well">
           <div class="well__today">
             <span class="eyebrow">Check-in di oggi</span>
             <ol class="checkin" :aria-label="`${todayFilled.size} sezioni su ${SECTIONS.length} compilate oggi`">
@@ -333,6 +352,8 @@ const journalStreak = computed(() => {
           <h2 id="h-game">Traguardi</h2>
           <RouterLink :to="{ name: 'agenda-rewards' }" class="tile__open" aria-label="Apri Traguardi"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
+        <UiSkeleton v-if="waiting.agenda || waiting.journal || waiting.habits" variant="list" :count="3" label="Caricamento dei traguardi…" />
+        <template v-else>
         <div class="lvl">
           <span class="lvl__emoji" aria-hidden="true">{{ game.level.emoji }}</span>
           <div class="lvl__body">
@@ -366,6 +387,7 @@ const journalStreak = computed(() => {
             <span class="muted small num">{{ nextBadge.value }} / {{ nextBadge.next }} — {{ goalText(nextBadge.family, nextBadge.next!) }}</span>
           </div>
         </div>
+        </template>
       </section>
 
       <!-- Obiettivi -->
@@ -375,6 +397,8 @@ const journalStreak = computed(() => {
           <h2 id="h-goals">Obiettivi</h2>
           <RouterLink :to="{ name: 'goals' }" class="tile__open" aria-label="Apri Obiettivi"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
+        <UiSkeleton v-if="waiting.goals" variant="list" :count="3" label="Caricamento degli obiettivi…" />
+        <template v-else>
         <div class="counters">
           <div><strong class="num">{{ activeGoals.length }}</strong><span>attivi</span></div>
           <div><strong class="num">{{ formatPercent(avgProgress, 0) }}</strong><span>avanzamento</span></div>
@@ -396,6 +420,7 @@ const journalStreak = computed(() => {
           </li>
         </ul>
         <div v-else class="empty"><UiIcon name="flag" />Nessun obiettivo attivo.</div>
+        </template>
       </section>
 
       <!-- Abitudini -->
@@ -405,6 +430,8 @@ const journalStreak = computed(() => {
           <h2 id="h-habits">Abitudini</h2>
           <RouterLink :to="{ name: 'habits' }" class="tile__open" aria-label="Apri Abitudini"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
+        <UiSkeleton v-if="waiting.habits" variant="list" :count="3" label="Caricamento delle abitudini…" />
+        <template v-else>
         <div class="habits">
           <div class="ring" role="img" :aria-label="`${habitsDone} abitudini su ${todayHabits.length} fatte oggi`">
             <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -426,6 +453,7 @@ const journalStreak = computed(() => {
           </li>
         </ul>
         <div v-else class="empty"><UiIcon name="sun" />Nessuna abitudine prevista oggi.</div>
+        </template>
       </section>
 
       <!-- Diario -->
@@ -435,6 +463,8 @@ const journalStreak = computed(() => {
           <h2 id="h-journal">Diario</h2>
           <RouterLink :to="{ name: 'agenda-journal' }" class="tile__open" aria-label="Apri il Diario"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
+        <UiSkeleton v-if="waiting.journal" variant="lines" :count="3" label="Caricamento del diario…" />
+        <template v-else>
         <ol class="week" aria-label="Ultimi 7 giorni">
           <li v-for="d in journalWeek" :key="d.date" class="week__day" :class="{ 'week__day--today': d.isToday }">
             <span class="week__letter">{{ d.letter }}</span>
@@ -452,6 +482,7 @@ const journalStreak = computed(() => {
         <p class="muted small">
           <strong class="num">{{ weekEntries }}</strong> pagine questa settimana · <strong class="num">{{ journalStreak }}</strong> giorni di fila<template v-if="lastSleep !== null"> · 😴 <strong class="num">{{ fmtDuration(lastSleep) }}</strong> stanotte</template>
         </p>
+        </template>
         <RouterLink :to="{ name: 'agenda-today', query: { nuovo: '1' } }" class="cta">
           <UiIcon :name="todayFilled.has('journal') ? 'book' : 'edit'" :size="16" />
           {{ todayFilled.has('journal') ? 'Rileggi il diario di oggi' : 'Scrivi il diario di oggi' }}
@@ -489,7 +520,8 @@ const journalStreak = computed(() => {
   background: rgba(255, 255, 255, 0.28);
   pointer-events: none;
 }
-.hero__text { position: relative; display: flex; flex-direction: column; gap: 4px; }
+/* Testo e pillole sopra il cerchio decorativo (::after), che altrimenti li sbiadisce su mobile. */
+.hero__text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; }
 .hero__logout {
   display: none; position: absolute; top: 14px; right: 14px; z-index: 1;
   align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px;
@@ -500,7 +532,7 @@ const journalStreak = computed(() => {
 @media (max-width: 640px) { .hero__logout { display: inline-flex; } }
 .hero__date { font-size: 0.9rem; font-weight: 500; opacity: 0.8; }
 .hero h1 { font-size: clamp(1.9rem, 3vw, 2.6rem); font-weight: 500; letter-spacing: -0.035em; }
-.hero__pills { position: relative; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.hero__pills { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pill {
   display: inline-flex;
   align-items: center;
@@ -515,6 +547,7 @@ const journalStreak = computed(() => {
 }
 .pill:hover { background: #fff; text-decoration: none; transform: translateY(-1px); }
 .pill strong { font-weight: 650; }
+.hero__skpill.sk { height: 38px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.5); }
 .pill__warn { padding: 1px 8px; border-radius: 999px; background: var(--negative-soft); color: var(--negative); font-size: 0.76rem; font-weight: 600; }
 
 /* ---- Griglia ---- */
@@ -568,8 +601,6 @@ const journalStreak = computed(() => {
 .tag--pos { background: var(--positive-soft); color: var(--positive-strong); }
 .tag--neg { background: var(--negative-soft); color: var(--negative); }
 .empty { display: flex; align-items: center; gap: 10px; padding: 18px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-muted); font-size: 0.88rem; }
-.spin { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---- Finanze ---- */
 .fin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--space-4); }
@@ -771,6 +802,5 @@ const journalStreak = computed(() => {
 }
 @media (prefers-reduced-motion: reduce) {
   .pill, .tile, .flowbar span, .bar span, .ring__fill { transition: none; }
-  .spin { animation: none; }
 }
 </style>

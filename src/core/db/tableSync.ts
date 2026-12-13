@@ -154,6 +154,18 @@ const outboxKey = (id: string) => `gp.db.${id}.outbox.v1`
 export const syncStatus = ref<SyncStatus>({ state: 'off', pending: 0 })
 /** Moduli che hanno già letto il database almeno una volta (prima: si mostra la copia locale). */
 export const pulledModules = ref<string[]>([])
+/** Moduli partiti senza copia locale (primo accesso da questo dispositivo): fino alla prima lettura non hanno dati. */
+export const coldModules = ref<string[]>([])
+/** Moduli non ancora letti la cui lettura è in corso (o in coda): finisce con la lettura o con un errore. */
+const readingModules = ref<string[]>([])
+function markReading(list: Mod[]) {
+  const ids = list.filter((m) => !m.pulled).map((m) => m.def.id)
+  if (ids.length && online()) readingModules.value = [...new Set([...readingModules.value, ...ids])]
+}
+function unmarkReading(list: Mod[]) {
+  const ids = new Set(list.map((m) => m.def.id))
+  if (readingModules.value.some((id) => ids.has(id))) readingModules.value = readingModules.value.filter((id) => !ids.has(id))
+}
 const mods = new Map<string, Mod>()
 let opts: StartOptions | null = null
 let flushTimer: ReturnType<typeof setTimeout> | undefined
@@ -236,6 +248,7 @@ export function syncedState<S extends object>(def: SyncedModuleDef<S>): { state:
     importing: false,
   }
   mods.set(def.id, m as Mod)
+  if (!fromCache && !legacy && !coldModules.value.includes(def.id)) coldModules.value = [...coldModules.value, def.id]
   watch(
     state,
     () => {
@@ -246,7 +259,10 @@ export function syncedState<S extends object>(def: SyncedModuleDef<S>): { state:
     { deep: true, flush: 'sync' },
   )
   // Store creato dopo l'avvio: si sincronizza subito.
-  if (opts) void serial(() => pullAll([m as Mod]))
+  if (opts) {
+    markReading([m as Mod])
+    void serial(() => pullAll([m as Mod]))
+  }
   return { state, saveFailed: m.saveFailed }
 }
 
@@ -291,13 +307,20 @@ async function pull(m: Mod) {
 }
 
 async function pullAll(list: Mod[]) {
-  if (!opts) return
-  if (!online()) return setStatus('offline', OFFLINE)
   try {
-    if (!(await opts.ready())) return setStatus('error', NOT_READY)
-    for (const m of list) await pull(m)
-  } catch (e) {
-    return fail(e)
+    if (!opts) return
+    if (!online()) return setStatus('offline', OFFLINE)
+    try {
+      if (!(await opts.ready())) return setStatus('error', NOT_READY)
+      for (const m of list) {
+        await pull(m)
+        unmarkReading([m])
+      }
+    } catch (e) {
+      return fail(e)
+    }
+  } finally {
+    unmarkReading(list)
   }
   await flushAll()
 }
@@ -375,7 +398,9 @@ export function isModuleSaved(id: string): boolean {
 
 /** Rilegge tutto e invia ciò che è in coda (all'avvio, al ritorno sulla scheda, quando torna la rete). */
 export function refresh(): Promise<void> {
-  return serial(() => pullAll([...mods.values()]))
+  const list = [...mods.values()]
+  markReading(list)
+  return serial(() => pullAll(list))
 }
 
 /** Mette in coda le modifiche appena fatte e invia subito (pulsante «Salva ora», uscita dalla scheda). */
@@ -413,4 +438,15 @@ export function resetTableSyncForTests() {
   queue = Promise.resolve()
   syncStatus.value = { state: 'off', pending: 0 }
   pulledModules.value = []
+  coldModules.value = []
+  readingModules.value = []
+}
+
+/**
+ * Vero mentre uno dei moduli aspetta la prima lettura del database senza avere niente da mostrare:
+ * le pagine mostrano lo scheletro invece di uno stato vuoto che sarebbe falso. Se la lettura non
+ * riesce (senza rete, database non collegato) torna falso: c'è un avviso e la pagina resta usabile.
+ */
+export function awaitingFirstLoad(...ids: string[]): boolean {
+  return ids.some((id) => coldModules.value.includes(id) && readingModules.value.includes(id) && !pulledModules.value.includes(id))
 }

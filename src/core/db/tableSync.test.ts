@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { DbError, diffRows, resetTableSyncForTests, saveNow, refresh, snapshotOf, startTableSync, syncedState, syncStatus, withPending, type DbAdapter, type Row, type Rows, type SyncedModuleDef, type TableDef } from './tableSync'
+import { awaitingFirstLoad, DbError, diffRows, resetTableSyncForTests, saveNow, refresh, snapshotOf, startTableSync, syncedState, syncStatus, withPending, type DbAdapter, type Row, type Rows, type SyncedModuleDef, type TableDef } from './tableSync'
 import { habitsSync, type HabitsData } from '@/modules/habits/sync'
 
 const keyOf = (t: TableDef, r: Row) => t.key.map((k) => String(r[k])).join('|')
@@ -74,6 +74,40 @@ describe('parti pure', () => {
     const outbox = new Map(diffRows(tables, snapshotOf(tables, { habits: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] }), { habits: [{ id: 'a', name: 'Locale' }] }).ops)
     const merged = withPending(tables, { habits: [{ id: 'a', name: 'Remoto' }, { id: 'b', name: 'B' }, { id: 'd', name: 'Da altrove' }] }, outbox)
     expect(merged.habits).toEqual([{ id: 'a', name: 'Locale' }, { id: 'd', name: 'Da altrove' }])
+  })
+})
+
+describe('primo caricamento (scheletri delle pagine)', () => {
+  it('senza copia locale il modulo aspetta la prima lettura, poi ha i suoi dati', async () => {
+    const db = fakeDb({ habits: [{ id: 'h1', position: 0, name: 'Acqua', emoji: '💧', color: '--series-1', weekdays: [1], frequency: 'week', created_on: '2026-01-01' }] })
+    const { state } = syncedState(habitsDef)
+    // Sincronizzazione non ancora partita (o database non configurato): niente scheletro.
+    expect(awaitingFirstLoad('habits')).toBe(false)
+    const started = startTableSync({ adapter: db.adapter, ready: async () => true, importer: async () => null })
+    expect(awaitingFirstLoad('habits')).toBe(true)
+    expect(awaitingFirstLoad('goals')).toBe(false) // modulo mai registrato
+    await started
+    expect(awaitingFirstLoad('habits')).toBe(false)
+    expect(state.value.habits.map((h) => h.name)).toEqual(['Acqua'])
+  })
+
+  it('senza rete non resta in attesa per sempre', async () => {
+    const db = fakeDb()
+    db.setOffline(true)
+    syncedState(habitsDef)
+    await startTableSync({ adapter: db.adapter, ready: async () => true })
+    expect(syncStatus.value.state).toBe('offline')
+    expect(awaitingFirstLoad('habits')).toBe(false)
+  })
+
+  it('dopo una lettura non riuscita, una modifica locale non riporta lo scheletro', async () => {
+    const db = fakeDb()
+    const { state } = syncedState(habitsDef)
+    await startTableSync({ adapter: db.adapter, ready: async () => false })
+    expect(syncStatus.value.state).toBe('error')
+    state.value.habits.push(habit('h9', 'Nuova'))
+    await saveNow()
+    expect(awaitingFirstLoad('habits')).toBe(false)
   })
 })
 

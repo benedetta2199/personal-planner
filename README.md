@@ -125,6 +125,21 @@ L'ordine delle pagine è quello dei menu: Home, poi le pagine di ogni modulo (ca
 elementi con `data-no-swipe`, barre che scorrono in orizzontale né dai bordi dello schermo (lasciati
 al gesto «indietro» del telefono).
 
+## Aspetto e interazioni
+
+- **Palette:** «Colori» nella barra laterale (su mobile: Altro → Colori dell'app). Giardino (standard),
+  Mare, Confetto e Primavera; la scelta resta sul dispositivo (`gp.theme`). I colori sono solo token CSS:
+  `src/core/styles/tokens.css` per la standard, `themes.css` per le altre (`<html data-theme="…">`);
+  i nomi e le anteprime stanno in `src/core/theme/themes.ts`. Verde e rosso di saldi e avvisi restano
+  uguali in ogni palette.
+- **Caricamento:** schermata d'avvio in `index.html` (con i colori della palette scelta), barra in cima
+  quando una pagina va ancora scaricata, scheletri al posto degli stati vuoti al primo accesso da un
+  dispositivo, finché il database non risponde (`awaitingFirstLoad` in `tableSync.ts`).
+- **Notifiche:** `toast()` (`src/core/ui/toast.ts`). Le eliminazioni di task, eventi, obiettivi, abitudini
+  e voci di bilancio mostrano «Annulla»: le funzioni `remove` degli store restituiscono il ripristino.
+- **Finestre con un modulo:** `UiDialog` con `guard` chiede conferma prima di chiudere (sfondo, Esc, X,
+  trascinamento) se si è scritto qualcosa; i pulsanti della finestra chiudono senza chiedere.
+
 ## Aggiungere…
 
 - **un endpoint:** il gestore in `server/<nome>.ts` (riceve `{ method, authorization, env, query, body }`
@@ -135,6 +150,8 @@ al gesto «indietro» del telefono).
   Con il campo `swipe` le sue pagine si sfogliano con il dito.
 - **uno swipe:** `useSwipe` (o `usePeriodSwipe` per cambiare periodo) da `src/core/gestures/swipe.ts`;
   la zona dichiara le direzioni che gestisce, le altre passano alla zona che la contiene.
+- **una palette:** un blocco `:root[data-theme='<id>']` in `themes.css` con gli stessi token degli
+  altri, la voce in `THEMES` (`themes.ts`) e i suoi tre colori nella schermata d'avvio di `index.html`.
 - **un menu di pagina:** `UiTabNav` (primo livello con icone, `variant="secondary"` per le pagine
   di una sezione). Per scegliere una vista dentro la pagina c'è `UiSegmented`.
 

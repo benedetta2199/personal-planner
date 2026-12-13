@@ -127,8 +127,9 @@ export const useFinanceStore = defineStore('finance', () => {
   async function editOperation(op: Operation, d: EntryDraft): Promise<void> {
     ledger.updateEntry(op.id, d)
   }
-  async function deleteOperation(op: Operation): Promise<void> {
-    ledger.removeEntry(op.id)
+  /** Elimina il movimento; il risultato lo rimette com'era («Annulla»). */
+  async function deleteOperation(op: Operation): Promise<() => void> {
+    return ledger.removeEntry(op.id)
   }
 
   function loadDemo() {

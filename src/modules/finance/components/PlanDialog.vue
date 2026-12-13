@@ -85,7 +85,7 @@ const fmtDay = (d: string) => new Intl.DateTimeFormat('it-IT', { weekday: 'short
 </script>
 
 <template>
-  <UiDialog :open="open" :title="editing ? 'Modifica piano di accumulo' : 'Nuovo piano di accumulo (PAC)'" :width="580" @close="emit('close')">
+  <UiDialog :open="open" :title="editing ? 'Modifica piano di accumulo' : 'Nuovo piano di accumulo (PAC)'" :width="580" guard @close="emit('close')">
     <form id="plan-form" class="pl" @submit.prevent="save">
       <UiAlert v-if="!etfs.length" tone="info">Nessun ETF disponibile: aggiungi prima un investimento di tipo ETF.</UiAlert>
 

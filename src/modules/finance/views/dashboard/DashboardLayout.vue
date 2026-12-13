@@ -56,7 +56,7 @@ const split = computed(() => {
   const inv = Math.max(0, nw.value.investments)
   const total = liq + inv
   return [
-    { key: 'liq', label: 'Liquidità', value: nw.value.liquidity, share: total ? liq / total : 0, color: 'var(--accent)' },
+    { key: 'liq', label: 'Liquidità', value: nw.value.liquidity, share: total ? liq / total : 0, color: 'var(--series-5)' },
     { key: 'inv', label: 'Investimenti', value: nw.value.investments, share: total ? inv / total : 0, color: 'var(--flow-investment)' },
   ]
 })

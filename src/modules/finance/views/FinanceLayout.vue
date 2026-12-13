@@ -5,6 +5,8 @@ import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiTabNav from '@/core/ui/UiTabNav.vue'
+import UiSkeleton from '@/core/ui/UiSkeleton.vue'
+import { awaitingFirstLoad } from '@/core/db/tableSync'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import { useSyncStatus } from '@/app/shell/useSyncStatus'
 import { useFinanceStore } from '../store/financeStore'
@@ -23,6 +25,8 @@ const syncLabel = computed(() => (store.source === 'demo' ? 'Dati dimostrativi: 
 const syncShort = computed(() => (store.source === 'demo' ? 'Demo' : store.loading ? 'Caricamento…' : (sync.chip.value?.text ?? 'Salvato')))
 const tone = computed(() => (store.source === 'demo' ? null : store.loading ? 'busy' : (sync.chip.value?.tone ?? null)))
 const manageOn = computed(() => route.matched.some((r) => r.name === 'finance-manage'))
+/** Primo accesso da questo dispositivo: finché il database non risponde si mostra la forma della pagina. */
+const firstLoad = computed(() => store.source !== 'demo' && awaitingFirstLoad('finance', ...(route.name === 'finance-payroll' ? ['payslips'] : [])))
 /** Registro letto ma senza movimenti: si propone di iniziare (o di provare la demo). */
 const empty = computed(() => store.source === 'db' && !store.loading && !store.operations.length)
 
@@ -85,7 +89,8 @@ usePrimaryAction({ label: 'Aggiungi voce', run: () => void router.push({ name: '
       Il browser non permette di salvare la copia locale (spazio pieno o modalità privata): le modifiche vanno comunque nel database finché c'è connessione.
     </UiAlert>
 
-    <RouterView />
+    <UiSkeleton v-if="firstLoad" variant="page" label="Caricamento delle finanze dal database…" />
+    <RouterView v-else />
   </div>
 </template>
 

@@ -89,7 +89,7 @@ function save() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="isEdit ? 'Modifica conto' : 'Nuovo conto'" :width="560" @close="emit('close')">
+  <UiDialog :open="open" :title="isEdit ? 'Modifica conto' : 'Nuovo conto'" :width="560" guard @close="emit('close')">
     <form id="account-form" class="af" @submit.prevent="save">
       <div class="af__preview">
         <AccountCard :name="form.name || 'Nome conto'" :balance="0" :currency="form.currency || 'EUR'" :theme="form.cardTheme" :kind="form.type === 'investment' ? 'Investimento' : 'Liquidità'" />

@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { readJson, writeJson } from '@/core/utils/storage'
 import { useMediaQuery } from '@/core/utils/useMediaQuery'
+import { openThemePicker } from '@/core/theme/theme'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { modules, type AppModule } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
@@ -113,14 +114,20 @@ const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue
         </div>
       </div>
     </nav>
-    <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="status.message ?? 'Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario'" @click="saveNow()">
-      <span class="cloud__dot" aria-hidden="true" />
-      <span class="cloud__text" role="status">{{ chip.text }}</span>
-    </button>
-    <button type="button" class="logout" :class="{ 'logout--alone': !chip }" title="Esci (elimina il token da questo dispositivo)" @click="logout">
-      <UiIcon name="logout" :size="16" />
-      <span class="logout__text">Esci</span>
-    </button>
+    <div class="side__foot">
+      <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="status.message ?? 'Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario'" @click="saveNow()">
+        <span class="cloud__dot" aria-hidden="true" />
+        <span class="cloud__text" role="status">{{ chip.text }}</span>
+      </button>
+      <button type="button" class="logout" title="Colori dell'app" aria-haspopup="dialog" @click="openThemePicker">
+        <UiIcon name="palette" :size="16" />
+        <span class="logout__text">Colori</span>
+      </button>
+      <button type="button" class="logout" title="Esci (elimina il token da questo dispositivo)" @click="logout">
+        <UiIcon name="logout" :size="16" />
+        <span class="logout__text">Esci</span>
+      </button>
+    </div>
   </aside>
 </template>
 
@@ -202,16 +209,19 @@ const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue
 }
 @keyframes nav-badge { from { transform: scale(0); } }
 
-/* Stato del salvataggio e uscita, in fondo */
+/* Stato del salvataggio, colori e uscita, in fondo */
+.side__foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
 .cloud, .logout {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   border: 0; border-radius: 999px; background: transparent; color: var(--text-muted);
   font: inherit; text-align: left; cursor: pointer;
 }
-.cloud { margin-top: auto; font-size: 0.78rem; }
+.cloud { font-size: 0.78rem; }
 .cloud:hover { background: var(--surface); }
 .logout { font-size: 0.82rem; }
-.logout--alone { margin-top: auto; }
+.logout :deep(svg) { transition: transform 0.3s var(--ease-spring); }
+.logout:hover :deep(svg) { transform: rotate(-10deg) scale(1.1); }
+.cloud:focus-visible, .logout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .logout:hover { background: var(--surface); color: var(--text-primary); }
 .cloud__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
 .cloud--ok .cloud__dot { color: var(--positive); }

@@ -131,8 +131,15 @@ export const useLedgerStore = defineStore('finance-ledger', () => {
     if (d.kind !== 'transfer') ensureCategory(d.kind, d.category, d.subcategory, d.kind === 'expense' ? d.expenseType : undefined)
   }
 
-  function removeEntry(id: string) {
+  /** Elimina un movimento; restituisce la funzione che lo rimette com'era («Annulla»). */
+  function removeEntry(id: string): () => void {
+    const at = state.value.entries.findIndex((e) => e.id === id)
+    if (at < 0) return () => {}
+    const removed = state.value.entries[at]
     state.value.entries = state.value.entries.filter((e) => e.id !== id)
+    return () => {
+      if (!state.value.entries.some((e) => e.id === id)) state.value.entries.splice(Math.min(at, state.value.entries.length), 0, removed)
+    }
   }
   /** Movimento del registro (quindi modificabile); falso per i dati dimostrativi. */
   const isManual = (id: string) => state.value.entries.some((e) => e.id === id)

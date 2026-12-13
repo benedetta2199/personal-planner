@@ -217,7 +217,7 @@ const title = computed(() => (creating.value ? `Nuovo investimento in ${plainNam
 </script>
 
 <template>
-  <UiDialog :open="open" :title="title" :width="620" @close="emit('close')">
+  <UiDialog :open="open" :title="title" :width="620" guard @close="emit('close')">
     <form id="instrument-form" class="ins" @submit.prevent="save">
       <label v-if="creating && (categories?.length ?? 0) > 1" class="ins__field">
         <span>Categoria</span>

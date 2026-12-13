@@ -3,15 +3,53 @@
  * Finestra modale accessibile basata su <dialog> (focus trap ed Esc nativi).
  * Su mobile è un pannello che sale dal basso e si chiude anche trascinandolo giù dalla maniglia
  * o dal titolo. Chiudendosi esce con una breve animazione (subito, con il movimento ridotto).
+ *
+ * Con `guard` (finestre con un modulo da compilare): se si è scritto qualcosa, chiudendo dallo sfondo,
+ * con Esc, con la X o trascinando giù si chiede prima conferma, così un tocco sbagliato non fa perdere
+ * il lavoro. I pulsanti della pagina («Salva», «Annulla») chiudono senza chiedere.
  */
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import UiButton from './UiButton.vue'
+import { confirmDialog } from './confirm'
 import { createSwipeTracker, rubberBand, type SwipeTracker } from '../gestures/swipeTracker'
 import { prefersReducedMotion, release } from '../gestures/motion'
 
-const props = defineProps<{ open: boolean; title: string; width?: number }>()
+const props = defineProps<{ open: boolean; title: string; width?: number; guard?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const el = ref<HTMLDialogElement | null>(null)
+
+// ---- Modifiche non salvate ------------------------------------------------------------
+let dirty = false
+watch(
+  () => props.open,
+  (open) => open && (dirty = false),
+)
+/** Testo scritto o scelta cambiata in un campo (le caselle di ricerca non contano). */
+function onEdit(e: Event) {
+  if (!props.guard) return
+  const t = e.target as HTMLInputElement | null
+  if (!t || t.type === 'search' || t.closest?.('[data-no-dirty]')) return
+  dirty = true
+}
+/** Il modulo è stato salvato ma la finestra resta aperta (es. «Salva e aggiungi altra»). */
+function markClean() {
+  dirty = false
+}
+defineExpose({ markClean })
+
+/** Chiusura chiesta da chi usa la finestra: con modifiche non salvate si conferma prima. */
+async function requestClose(): Promise<void> {
+  if (props.guard && dirty) {
+    const ok = await confirmDialog({
+      title: 'Chiudere senza salvare?',
+      message: 'Quello che hai scritto in questa finestra andrà perso.',
+      confirmLabel: 'Chiudi senza salvare',
+      cancelLabel: 'Continua a modificare',
+    })
+    if (!ok) return
+  }
+  emit('close')
+}
 
 /** Stesso punto di passaggio del layout mobile dell'app (App.vue). */
 const isSheet = () => typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches
@@ -84,12 +122,12 @@ function onCancel() {
     keepOpen = false
     return
   }
-  emit('close')
+  void requestClose()
 }
 
 /** Chiusura cliccando sullo sfondo. */
 function onClick(e: MouseEvent) {
-  if (e.target === el.value) emit('close')
+  if (e.target === el.value) void requestClose()
 }
 
 // ---- Pannello dal basso: trascinamento verso il basso per chiudere ------------------
@@ -129,9 +167,10 @@ function dismiss(d: HTMLDialogElement) {
     if (closing !== anim) return
     closing = null
     dismissed = true
-    emit('close')
+    await requestClose()
     await nextTick()
-    // La pagina ha tenuto aperta la finestra (es. un salvataggio in corso): il pannello risale.
+    // La pagina ha tenuto aperta la finestra (es. un salvataggio in corso, o si è scelto di
+    // continuare a modificare): il pannello risale.
     if (props.open && d.open) {
       dismissed = false
       stopOut(d)
@@ -143,13 +182,23 @@ function dismiss(d: HTMLDialogElement) {
 </script>
 
 <template>
-  <dialog ref="el" class="dlg" :style="{ '--dlg-w': `${width ?? 520}px` }" :aria-label="title" @cancel.prevent="onCancel" @keydown.capture="onKeydownCapture" @click="onClick">
+  <dialog
+    ref="el"
+    class="dlg"
+    :style="{ '--dlg-w': `${width ?? 520}px` }"
+    :aria-label="title"
+    @cancel.prevent="onCancel"
+    @keydown.capture="onKeydownCapture"
+    @click="onClick"
+    @input="onEdit"
+    @change="onEdit"
+  >
     <div class="dlg__box">
       <div class="dlg__top" @pointerdown="onGrabDown" @pointermove="onGrabMove" @pointerup="onGrabEnd" @pointercancel="onGrabEnd">
         <span class="dlg__grab" aria-hidden="true" />
         <header class="dlg__head">
           <h2>{{ title }}</h2>
-          <UiButton variant="ghost" size="sm" icon="close" aria-label="Chiudi" @click="emit('close')" />
+          <UiButton variant="ghost" size="sm" icon="close" aria-label="Chiudi" @click="requestClose" />
         </header>
       </div>
       <div class="dlg__body"><slot /></div>

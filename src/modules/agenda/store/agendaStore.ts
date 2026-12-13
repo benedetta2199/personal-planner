@@ -30,9 +30,19 @@ export const useAgendaStore = defineStore('agenda', () => {
     const c = byId(id)
     if (c) Object.assign(c, draft)
   }
-  function remove(id: string) {
+  /** Elimina l'impegno con i suoi completamenti; restituisce la funzione che lo rimette com'era («Annulla»). */
+  function remove(id: string): () => void {
+    const at = state.value.commitments.findIndex((c) => c.id === id)
+    if (at < 0) return () => {}
+    const removed = state.value.commitments[at]
+    const done = state.value.completions.filter((x) => x.commitmentId === id)
     state.value.commitments = state.value.commitments.filter((c) => c.id !== id)
     state.value.completions = state.value.completions.filter((x) => x.commitmentId !== id)
+    return () => {
+      if (byId(id)) return
+      state.value.commitments.splice(Math.min(at, state.value.commitments.length), 0, removed)
+      state.value.completions.push(...done)
+    }
   }
   function togglePause(id: string) {
     const c = byId(id)

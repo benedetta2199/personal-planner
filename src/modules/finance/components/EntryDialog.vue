@@ -4,6 +4,7 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiConfirmDialog from '@/core/ui/UiConfirmDialog.vue'
+import { toast } from '@/core/ui/toast'
 import DescriptionInput from './DescriptionInput.vue'
 import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
@@ -39,6 +40,9 @@ const form = reactive({
   amount: '',
 })
 const error = ref<string | null>(null)
+const dialog = ref<InstanceType<typeof UiDialog> | null>(null)
+/** Ultima voce salvata con «Salva e aggiungi altra»: conferma che è andata, mentre il modulo si svuota. */
+const lastAdded = ref<string | null>(null)
 
 /** Movimento del registro: si modifica. I dati dimostrativi si possono solo guardare. */
 const editing = computed(() => !!props.operation && ledger.isManual(props.operation.id))
@@ -114,6 +118,7 @@ watch(
 
 function reset() {
   error.value = null
+  lastAdded.value = null
   const op = props.operation
   if (op) {
     form.kind = op.kind
@@ -249,6 +254,8 @@ async function save(addAnother = false) {
       const keep = { kind: form.kind, date: form.date, account: form.account, expenseType: form.expenseType }
       reset()
       Object.assign(form, keep)
+      if (saved) lastAdded.value = `${saved.description || plainName(saved.category) || 'Voce'} · ${formatMoney(saved.amount, saved.currency)}`
+      dialog.value?.markClean()
     } else emit('close')
   } catch (e) {
     error.value = e instanceof LedgerError ? e.message : (e as Error).message
@@ -297,10 +304,11 @@ async function doRemove() {
   busy.value = true
   error.value = null
   try {
-    await store.deleteOperation(props.operation)
+    const undo = await store.deleteOperation(props.operation)
     confirmDelete.value = false
     emit('saved', null)
     emit('close')
+    toast({ message: 'Voce eliminata', icon: 'trash', action: { label: 'Annulla', run: undo } })
   } catch (e) {
     confirmDelete.value = false
     error.value = (e as Error).message
@@ -322,7 +330,7 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
 </script>
 
 <template>
-  <UiDialog :open="open" :title="title" :width="560" @close="emit('close')">
+  <UiDialog ref="dialog" :open="open" :title="title" :width="560" :guard="!readOnly" @close="emit('close')">
     <!-- Movimento sincronizzato: sola lettura -->
     <template v-if="readOnly && operation">
       <dl class="ro">
@@ -339,6 +347,7 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
     </template>
 
     <form v-else id="entry-form" class="ef" @submit.prevent="save()">
+      <UiAlert v-if="lastAdded" tone="good" class="ef__added">Aggiunta: {{ lastAdded }}</UiAlert>
       <div class="ef__kinds" role="radiogroup" aria-label="Tipo di voce">
         <button
           v-for="k in KINDS"
@@ -486,6 +495,7 @@ const EXPENSE_TYPES: { value: ExpenseType; label: string; hint: string; emoji: s
 
 <style scoped>
 .ef { display: flex; flex-direction: column; gap: 16px; }
+.ef__added { animation: rise-in var(--dur) var(--ease-out); }
 .ef__kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--surface-2); padding: 4px; border-radius: 999px; }
 .ef__kind { border: 0; background: none; padding: 9px 8px; border-radius: 999px; cursor: pointer; font-weight: 500; color: var(--text-secondary); }
 .ef__kind.on { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 3px rgba(19, 24, 17, 0.1); }

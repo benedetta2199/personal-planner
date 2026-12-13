@@ -11,6 +11,8 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import { useSlidingIndicator } from '@/core/ui/slidingIndicator'
 import { currentPrimaryAction, type PrimaryAction, type PrimaryMenuItem } from '@/core/ui/primaryAction'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
+import { openThemePicker } from '@/core/theme/theme'
+import { prefersReducedMotion } from '@/core/gestures/motion'
 import { modules } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
 import { useLogout } from './useLogout'
@@ -85,17 +87,27 @@ function logoutFromMenu() {
   open.value = null
   void logout()
 }
+function themeFromMenu() {
+  open.value = null
+  openThemePicker()
+}
+
+/** Toccando la voce della pagina in cui si è già, si torna in cima (come nelle app del telefono). */
+function topIfHere(path: string) {
+  if (route.path !== path) return
+  window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+}
 </script>
 
 <template>
   <div class="tbr">
     <nav ref="nav" class="tb" :class="{ 'tb--ready': ind.style.value }" aria-label="Navigazione principale">
       <span v-if="ind.style.value" class="tb__ind" :class="{ 'tb__ind--anim': ind.animate.value }" :style="ind.style.value" aria-hidden="true" />
-      <RouterLink to="/" class="tb__item" exact-active-class="tb__item--on">
+      <RouterLink to="/" class="tb__item" exact-active-class="tb__item--on" @click="topIfHere('/')">
         <span class="tb__icon"><UiIcon name="home" :size="22" /></span>
         <span class="tb__label">Home</span>
       </RouterLink>
-      <RouterLink v-for="m in left" :key="m.id" :to="m.path" class="tb__item" active-class="tb__item--on">
+      <RouterLink v-for="m in left" :key="m.id" :to="m.path" class="tb__item" active-class="tb__item--on" @click="topIfHere(m.path)">
         <span class="tb__icon"><UiIcon :name="m.icon" :size="22" /></span>
         <span class="tb__label">{{ m.label }}</span>
       </RouterLink>
@@ -112,7 +124,7 @@ function logoutFromMenu() {
         <span class="tb__icon"><UiIcon name="plus" :size="22" /></span>
         <span class="tb__label" aria-hidden="true">Aggiungi</span>
       </button>
-      <RouterLink v-for="m in right" :key="m.id" :to="m.path" class="tb__item" active-class="tb__item--on">
+      <RouterLink v-for="m in right" :key="m.id" :to="m.path" class="tb__item" active-class="tb__item--on" @click="topIfHere(m.path)">
         <span class="tb__icon"><UiIcon :name="m.icon" :size="22" /></span>
         <span class="tb__label">{{ m.label }}</span>
       </RouterLink>
@@ -157,6 +169,10 @@ function logoutFromMenu() {
         <button type="button" role="menuitem" class="tbm__item" @click="goBackup">
           <UiIcon name="sheet" :size="18" />
           Backup finanze e dati
+        </button>
+        <button type="button" role="menuitem" class="tbm__item" @click="themeFromMenu">
+          <UiIcon name="palette" :size="18" />
+          Colori dell'app
         </button>
         <hr class="tbm__sep" />
         <button type="button" role="menuitem" class="tbm__item tbm__item--danger" @click="logoutFromMenu">

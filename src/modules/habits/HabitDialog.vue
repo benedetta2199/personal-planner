@@ -4,6 +4,7 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import { WEEKDAY_SHORT } from '@/core/utils/dates'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
+import { toast } from '@/core/ui/toast'
 import { HABIT_COLORS, HABIT_EMOJIS, frequencyOf, targetOf, type Habit, type HabitFrequency } from './domain'
 import { useHabitsStore } from './store'
 
@@ -71,18 +72,27 @@ function remove() {
     confirmDelete.value = true
     return
   }
-  store.remove(props.habit.id)
+  const { name } = props.habit
+  const undo = store.remove(props.habit.id)
   emit('close')
+  toast({ message: `Abitudine eliminata: «${name}»`, icon: 'trash', action: { label: 'Annulla', run: undo } })
 }
 function archive() {
   if (!props.habit) return
-  store.setArchived(props.habit.id, !props.habit.archived)
+  const { id, name } = props.habit
+  const archived = !!props.habit.archived
+  store.setArchived(id, !archived)
   emit('close')
+  toast({
+    message: archived ? `«${name}» è di nuovo tra le abitudini attive` : `«${name}» archiviata: la ritrovi tra le archiviate`,
+    tone: 'good',
+    action: { label: 'Annulla', run: () => store.setArchived(id, archived) },
+  })
 }
 </script>
 
 <template>
-  <UiDialog :open="open" :title="habit ? 'Modifica abitudine' : 'Nuova abitudine'" :width="520" @close="emit('close')">
+  <UiDialog :open="open" :title="habit ? 'Modifica abitudine' : 'Nuova abitudine'" :width="520" guard @close="emit('close')">
     <form id="habit-form" class="hf" @submit.prevent="save">
       <label class="hf__field">
         <span>Abitudine</span>

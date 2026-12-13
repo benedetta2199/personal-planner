@@ -32,9 +32,19 @@ export const useHabitsStore = defineStore('habits', () => {
     const h = byId(id)
     if (h) Object.assign(h, d)
   }
-  function remove(id: string) {
+  /** Elimina l'abitudine con il suo storico; restituisce la funzione che le rimette com'erano («Annulla»). */
+  function remove(id: string): () => void {
+    const at = state.value.habits.findIndex((h) => h.id === id)
+    if (at < 0) return () => {}
+    const removed = state.value.habits[at]
+    const log = state.value.log[id]
     state.value.habits = state.value.habits.filter((h) => h.id !== id)
     delete state.value.log[id]
+    return () => {
+      if (byId(id)) return
+      state.value.habits.splice(Math.min(at, state.value.habits.length), 0, removed)
+      if (log) state.value.log[id] = log
+    }
   }
   function setArchived(id: string, archived: boolean) {
     const h = byId(id)
