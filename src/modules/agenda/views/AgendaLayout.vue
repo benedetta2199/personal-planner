@@ -10,7 +10,6 @@ import { fmtLongDay } from '@/core/utils/dates'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import CommitmentDialog from '../components/CommitmentDialog.vue'
 import AgendaAddMenu from '../components/AgendaAddMenu.vue'
-import GameBar from '../components/game/GameBar.vue'
 import GameCelebration from '../components/game/GameCelebration.vue'
 import { useAgendaStore } from '../store/agendaStore'
 import { useAgendaAdd } from '../composables/useAgendaAdd'
@@ -26,8 +25,6 @@ const tabs = computed(() =>
 )
 const current = computed(() => tabOfPage(String(route.name ?? '')))
 const subPages = computed(() => (current.value && current.value.pages.length > 1 ? current.value.pages : []))
-/** La barra del gioco solo in «Oggi», dove si guadagna la maggior parte dei punti: altrove spingeva in basso il contenuto. */
-const onToday = computed(() => route.name === 'agenda-today')
 
 /** Primo accesso da questo dispositivo: la forma della pagina finché i suoi dati non arrivano dal database. */
 const firstLoad = computed(() => {
@@ -44,7 +41,6 @@ usePrimaryAction(() => ({ label: 'Aggiungi', menu: items.value }))
     <UiPageHeader title="Agenda" :subtitle="fmtLongDay(store.today)">
       <AgendaAddMenu class="ag__add" />
     </UiPageHeader>
-    <GameBar v-if="onToday" />
     <div class="ag__nav">
       <UiTabNav :tabs="tabs" label="Sezioni dell'agenda" />
       <UiTabNav v-if="subPages.length" variant="secondary" :tabs="subPages" :label="`Pagine di ${current?.label}`" />

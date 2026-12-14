@@ -96,7 +96,10 @@ const ind = useSlidingIndicator(nav, '.tn__tab--on', () => route.fullPath, { und
   .tn--primary { align-self: stretch; }
   .tn--primary .tn__tab { flex: 1 0 auto; justify-content: center; padding: 9px 12px; }
   .tn--primary .tn__tab :deep(svg) { display: none; }
+  /* Secondo livello centrato; i margini automatici (invece di justify-content) lasciano scorrere le schede se non ci stanno. */
   .tn--secondary { gap: 18px; }
+  .tn--secondary .tn__tab:first-of-type { margin-left: auto; }
+  .tn--secondary .tn__tab:last-of-type { margin-right: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tn__ind--anim, .tn__tab, .tn__tab :deep(svg) { transition: none; }

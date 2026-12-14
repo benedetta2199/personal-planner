@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Pannello di una sezione della pagina del giorno: titolo con emoji, segno «compilato» e riepilogo.
- * Sugli schermi stretti è un passo del check-in (vedi composables/useDaySteps.ts): chiuso mostra solo una riga
- * con il riepilogo, aperto il contenuto e «Avanti» verso la prossima sezione da compilare.
+ * Si apre e si chiude dalla sua riga (vedi composables/useDaySteps.ts): chiusa mostra solo il riepilogo; le sezioni
+ * già compilate partono chiuse. Sugli schermi stretti è un passo del check-in, con «Avanti» verso la prossima da compilare.
  */
 import { computed } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
@@ -12,14 +12,14 @@ import type { SectionId } from '../../domain/daylog'
 const props = defineProps<{ section: SectionId; emoji: string; title: string; filled?: boolean; summary?: string }>()
 const steps = useDaySteps()
 const stepped = computed(() => !!steps?.active.value)
-const isOpen = computed(() => steps?.open.value === props.section)
+const isOpen = computed(() => !!steps?.isOpen(props.section))
 const next = computed(() => steps?.nextOf(props.section) ?? null)
 const bodyId = computed(() => `ds-body-${props.section}`)
 </script>
 
 <template>
-  <!-- Schermi larghi: pannello sempre aperto (comprimibile dal titolo, come gli altri pannelli). -->
-  <section v-if="!stepped" class="panel ds">
+  <!-- Fuori dalla pagina del giorno: pannello sempre aperto. -->
+  <section v-if="!steps" class="panel ds">
     <div class="panel__head ds__head">
       <h2 class="panel__title">
         {{ title }}
@@ -31,7 +31,7 @@ const bodyId = computed(() => `ds-body-${props.section}`)
     <slot />
   </section>
 
-  <!-- Schermi stretti: un passo del check-in. Un altro elemento, così lo stato «compresso» dei pannelli non lo tocca. -->
+  <!-- Sezione apribile (un passo del check-in sugli schermi stretti). Senza .panel__title, così lo stato «compresso» dei pannelli non la tocca. -->
   <section v-else class="panel ds ds--step" :class="{ 'ds--open': isOpen, 'ds--filled': filled }">
     <h2 class="ds__h">
       <button type="button" class="ds__toggle" :aria-expanded="isOpen" :aria-controls="bodyId" @click="steps!.toggle(section)">
@@ -44,7 +44,7 @@ const bodyId = computed(() => `ds-body-${props.section}`)
     </h2>
     <div v-show="isOpen" :id="bodyId" class="ds__body">
       <slot />
-      <div class="ds__foot">
+      <div v-if="stepped" class="ds__foot">
         <button type="button" class="ds__next" @click="steps!.advance(section)">
           <template v-if="next">Avanti: <span aria-hidden="true">{{ next.emoji }}</span> {{ next.label }}</template>
           <template v-else>Fatto</template>

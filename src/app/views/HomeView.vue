@@ -9,10 +9,14 @@ import UiSkeleton from '@/core/ui/UiSkeleton.vue'
 import { toast } from '@/core/ui/toast'
 import { awaitingFirstLoad } from '@/core/db/tableSync'
 import type { IconName } from '@/core/ui/icons'
-import { addDaysTo, fmtDayMonth, fmtLongDay, fmtMonthYear, fmtShortDay, isoWeekday, relativeDays, todayDay, WEEKDAY_LETTERS } from '@/core/utils/dates'
+import { addDaysTo, fmtDayMonth, fmtLongDay, fmtShortDay, isoWeekday, relativeDays, todayDay, WEEKDAY_LETTERS } from '@/core/utils/dates'
 import { formatMoney, formatPercent } from '@/core/utils/format'
 import { useFinanceStore } from '@/modules/finance/store/financeStore'
-import { computeAccountBalances, computeFlowSummary, computeNetWorth } from '@/modules/finance/domain'
+import { computeAccountBalances, computeCategoryBreakdown, computeFlowSummary, computeMonthlyFlows, computeNetWorth, daysInMonth, monthRange, opsBetween, shiftMonth } from '@/modules/finance/domain'
+import { useLedgerStore } from '@/modules/finance/store/ledgerStore'
+import { categoryColor, plainName } from '@/modules/finance/presentation'
+import HomeRing from './home/HomeRing.vue'
+import HomeSpark from './home/HomeSpark.vue'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { categoryOf } from '@/modules/agenda/domain/catalog'
 import { isEvent, type Occurrence } from '@/modules/agenda/domain/recurrence'
@@ -25,7 +29,8 @@ import { useHabitsStore } from '@/modules/habits/store'
 import { isDueOn } from '@/modules/habits/domain'
 import { useDayStore } from '@/modules/agenda/store/dayStore'
 import { useGameStore } from '@/modules/agenda/store/gameStore'
-import { MOODS, SECTIONS, filledSections, fmtDuration, sleepMinutes, summarize } from '@/modules/agenda/domain/daylog'
+import { MOODS, SECTIONS, filledSections, fmtDuration, fmtWeight, sleepMinutes, summarize, type DayEntry } from '@/modules/agenda/domain/daylog'
+import type { MonthStatus } from '@/modules/goals/autoRules'
 
 const finance = useFinanceStore()
 const agenda = useAgendaStore()
@@ -34,6 +39,7 @@ const autoGoals = useAutoGoals()
 const habits = useHabitsStore()
 const journal = useDayStore()
 const game = useGameStore()
+const ledger = useLedgerStore()
 
 onMounted(() => void finance.init())
 
@@ -108,6 +114,17 @@ const streakHint = computed(() =>
     : `Fai almeno ${ACTIVE_DAY_XP} XP oggi per ${game.streak.days ? `non interrompere la serie di ${game.streak.days} giornate` : 'iniziare una serie'}`,
 )
 
+/** Anelli di oggi: task fatti, abitudini spuntate, sezioni della giornata compilate. */
+const rings = computed(() => {
+  const tasks = todayAll.value.filter((o) => !isEvent(o.commitment))
+  const tasksDone = tasks.filter((o) => o.status === 'done').length
+  return [
+    { id: 'tasks', label: 'Task', done: tasksDone, total: tasks.length, color: 'var(--series-4)' },
+    { id: 'habits', label: 'Abitudini', done: habitsDone.value, total: todayHabits.value.length, color: 'var(--series-1)' },
+    { id: 'day', label: 'Giornata', done: todayFilled.value.size, total: SECTIONS.length, color: 'var(--series-6)' },
+  ].map((r) => ({ ...r, value: r.total ? r.done / r.total : 0, text: r.total ? `${r.done}/${r.total}` : '—' }))
+})
+
 // ---- Prossimi giorni ------------------------------------------------------------
 /** Da domani a due settimane: una riga per impegno (la sua prossima data), così un task quotidiano non riempie l'elenco. */
 const nextList = computed(() => {
@@ -121,21 +138,71 @@ const nextList = computed(() => {
   }
   return out.slice(0, 5)
 })
+/** Prossime due settimane, una casella per giorno con quanti impegni ci sono: si vede subito dove la settimana è piena. */
+const load14 = computed(() => {
+  const from = addDaysTo(today.value, 1)
+  const to = addDaysTo(today.value, 14)
+  const count = new Map<string, { tasks: number; events: number }>()
+  for (const o of agenda.occurrences(from, to)) {
+    if (o.status === 'done' || o.projected) continue
+    const c = count.get(o.date) ?? { tasks: 0, events: 0 }
+    if (isEvent(o.commitment)) c.events++
+    else c.tasks++
+    count.set(o.date, c)
+  }
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const date = addDaysTo(today.value, i + 1)
+    const c = count.get(date) ?? { tasks: 0, events: 0 }
+    const n = c.tasks + c.events
+    const wd = isoWeekday(date)
+    return { date, n, ...c, letter: WEEKDAY_LETTERS[wd - 1], weekend: wd >= 6, title: `${fmtShortDay(date)}: ${n ? [c.tasks ? `${c.tasks} task` : '', c.events ? `${c.events} ${c.events === 1 ? 'evento' : 'eventi'}` : ''].filter(Boolean).join(', ') : 'libero'}` }
+  })
+  const max = Math.max(1, ...days.map((d) => d.n))
+  return days.map((d) => ({ ...d, level: d.n ? Math.ceil((d.n / max) * 3) : 0 }))
+})
 const dayNum = (d: string) => Number(d.slice(8, 10))
 const monthShort = (d: string) => new Intl.DateTimeFormat('it-IT', { month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 
 // ---- La tua settimana -------------------------------------------------------------
 const week7 = computed(() => summarize(journal.get, addDaysTo(today.value, -6), today.value))
 const fmt1 = (v: number | null) => (v === null ? '—' : v.toFixed(1).replace('.', ','))
-const wellKpis = computed(() => {
+const prev7 = computed(() => summarize(journal.get, addDaysTo(today.value, -13), addDaysTo(today.value, -7)))
+const last7Days = computed(() => Array.from({ length: 7 }, (_, i) => addDaysTo(today.value, i - 6)))
+/** Valori giorno per giorno della settimana, per le mini-barre. */
+function series(pick: (e: DayEntry) => number | null, fmt: (v: number) => string) {
+  const values = last7Days.value.map((d) => {
+    const e = journal.get(d)
+    return e ? pick(e) : null
+  })
+  return { values, titles: last7Days.value.map((d, i) => `${fmtShortDay(d)}: ${values[i] ? fmt(values[i]!) : '—'}`) }
+}
+/** Confronto con i 7 giorni prima: freccia e differenza (il colore dice solo se è un miglioramento). */
+function delta(cur: number | null, prev: number | null, fmt: (v: number) => string, higherIsBetter: boolean | null = true) {
+  if (cur === null || prev === null) return null
+  const d = cur - prev
+  if (Math.abs(d) < 1e-9) return { text: '= sett. prima', tone: '' }
+  const better = higherIsBetter === null ? null : d > 0 === higherIsBetter
+  return { text: `${d > 0 ? '↑' : '↓'} ${fmt(Math.abs(d))} vs sett. prima`, tone: better === null ? '' : better ? 'pos' : 'neg' }
+}
+const wellTrends = computed(() => {
   const s = week7.value
+  const p = prev7.value
+  const workouts = (x: typeof s) => x.workoutsByType.reduce((n, w) => n + w.count, 0)
+  const min = (v: number) => fmtDuration(Math.round(v))
+  const weights = [...prev7.value.weights, ...s.weights]
+  const lastW = s.weights.at(-1)?.kg ?? null
+  const prevW = p.weights.at(-1)?.kg ?? null
+  const wSeries = series((e) => e.weight, (v) => fmtWeight(v))
+  const wMin = weights.length ? Math.min(...weights.map((w) => w.kg)) - 0.5 : 0
   return [
-    { emoji: '😴', label: 'Sonno', value: s.sleepMinutes === null ? '—' : fmtDuration(Math.round(s.sleepMinutes)), hint: s.sleepMinutes === null ? '' : `a notte${s.sleepScore === null ? '' : ` · punteggio ${Math.round(s.sleepScore)}`}` },
-    { emoji: '🏋️', label: 'Allenamenti', value: String(s.workoutsByType.reduce((n, w) => n + w.count, 0)), hint: s.workoutMinutes ? `${s.workoutMinutes} min` : '' },
-    { emoji: '🧠', label: 'Brain', value: s.brainMinutes ? fmtDuration(s.brainMinutes) : '—', hint: s.brainDays ? `${s.brainDays} giorni` : '' },
-    { emoji: '💧', label: 'Acqua', value: fmt1(s.water), hint: s.water === null ? '' : 'bicchieri al giorno' },
-    { emoji: '🧴', label: 'Cura di sé', value: `${s.careDays}/7`, hint: 'giorni' },
-    { emoji: '🤝', label: 'Solidarietà', value: String(s.solidarityCount), hint: s.solidarityMinutes ? fmtDuration(s.solidarityMinutes) : '' },
+    { emoji: '😴', label: 'Sonno', value: s.sleepMinutes === null ? '—' : min(s.sleepMinutes), hint: 'a notte', delta: delta(s.sleepMinutes, p.sleepMinutes, min), color: 'var(--series-5)', ...series((e) => sleepMinutes(e.sleep), min) },
+    { emoji: '🏋️', label: 'Allenamenti', value: String(workouts(s)), hint: s.workoutMinutes ? `${s.workoutMinutes} min` : 'in 7 giorni', delta: delta(workouts(s), workouts(p), (v) => String(v)), color: 'var(--series-4)', ...series((e) => e.workouts.reduce((n, w) => n + (w.minutes ?? 0), 0) || (e.workouts.length ? 1 : 0), (v) => `${v} min`) },
+    { emoji: '🧠', label: 'Brain', value: s.brainMinutes ? fmtDuration(s.brainMinutes) : '—', hint: `${s.brainDays} giorni`, delta: delta(s.brainMinutes, p.brainMinutes, min), color: 'var(--series-3)', ...series((e) => e.brain.reduce((n, b) => n + (b.minutes ?? 0), 0) || (e.brain.length ? 1 : 0), (v) => `${v} min`) },
+    { emoji: '💧', label: 'Acqua', value: fmt1(s.water), hint: 'bicchieri al giorno', delta: delta(s.water, p.water, fmt1), color: 'var(--series-1)', ...series((e) => e.food.water, (v) => `${v} bicchieri`) },
+    { emoji: '🧴', label: 'Cura di sé', value: `${s.careDays}/7`, hint: 'giorni', delta: delta(s.careDays, p.careDays, (v) => `${v} gg`), color: 'var(--series-2)', ...series((e) => e.care.length, (v) => `${v} voci`) },
+    lastW !== null
+      ? { emoji: '⚖️', label: 'Peso', value: fmtWeight(lastW, false), hint: 'kg, ultima pesata', delta: delta(lastW, prevW, (v) => fmtWeight(v), null), color: 'var(--series-8)', min: wMin, ...wSeries }
+      : { emoji: '🤝', label: 'Solidarietà', value: String(s.solidarityCount), hint: s.solidarityMinutes ? fmtDuration(s.solidarityMinutes) : 'volte', delta: delta(s.solidarityCount, p.solidarityCount, (v) => String(v)), color: 'var(--series-7)', ...series((e) => e.solidarity.length, (v) => `${v} volte`) },
   ]
 })
 /** Ultimi 7 giorni, una colonna per giorno: ore di sonno (barra) e umore del diario (sotto). */
@@ -160,8 +227,15 @@ const topGoals = computed(() =>
   [...activeGoals.value]
     .sort((a, b) => (a.targetDate ?? '9999').localeCompare(b.targetDate ?? '9999'))
     .slice(0, 3)
-    .map((g) => ({ goal: g, area: areaOf(g.area), progress: autoGoals.progressOf(g), next: nextMilestone(g) })),
+    .map((g) => ({ goal: g, area: areaOf(g.area), progress: autoGoals.progressOf(g), next: nextMilestone(g), auto: autoGoals.evaluationOf(g) })),
 )
+const AUTO_STATUS: Record<MonthStatus, { label: string; tone: string }> = {
+  met: { label: 'Rispettato', tone: 'pos' },
+  missed: { label: 'Sforato questo mese', tone: 'neg' },
+  'on-track': { label: 'In linea questo mese', tone: 'pos' },
+  'at-risk': { label: 'A rischio questo mese', tone: 'warn' },
+  'no-data': { label: 'Nessun dato questo mese', tone: '' },
+}
 
 // ---- Finanze ----------------------------------------------------------------------
 interface QuickLink {
@@ -169,28 +243,89 @@ interface QuickLink {
   to: string | { name: string }
   icon: IconName
 }
+// Importi senza «,00» per leggerli al volo.
+const money = (c: number, currency: string, sign = false) => formatMoney(c, currency, { sign }).replace(/,00(?=\D|$)/, '')
+const monthShortFmt = new Intl.DateTimeFormat('it-IT', { month: 'short', timeZone: 'UTC' })
+const monthLong = new Intl.DateTimeFormat('it-IT', { month: 'long', timeZone: 'UTC' })
+const monthName = (m: string, fmt = monthLong) => fmt.format(new Date(`${m}-01T00:00:00Z`)).replace('.', '')
+
 const fin = computed(() => {
   const ds = finance.hasData ? finance.dataset : null
   if (!ds) return null
   const day = todayDay()
-  const ops = ds.operations.filter((o) => o.date.startsWith(day.slice(0, 7)) && o.date <= day)
+  const cur = day.slice(0, 7)
+  const dayNum = Number(day.slice(8, 10))
+  const ops = ds.operations.filter((o) => o.date.startsWith(cur) && o.date <= day)
   const flow = computeFlowSummary(ds, ops)
   const worth = computeNetWorth(ds, computeAccountBalances(ds, { useMarketValue: true }))
-  // Barra dei flussi: uscite del mese in proporzione alle entrate (o al totale uscite, se maggiore).
   const invested = Math.max(flow.invested, 0)
-  const scale = Math.max(flow.income, flow.necessary + flow.additional + invested, 1)
-  const pct = (v: number) => `${Math.max(0, (v / scale) * 100)}%`
+  const out = flow.expenses + invested
+
+  // Barra del mese: la pista sono le entrate; dentro, cosa è uscito e cosa resta.
+  const scale = Math.max(flow.income, out, 1)
+  const pct = (v: number) => `${Math.min(100, Math.max(0, (v / scale) * 100))}%`
+  const left = Math.max(flow.income - out, 0)
+  const bar = [
+    { key: 'necessary', label: 'Necessarie', value: flow.necessary, color: 'var(--flow-necessary)' },
+    { key: 'additional', label: 'Extra', value: flow.additional, color: 'var(--flow-additional)' },
+    { key: 'invested', label: 'Investite', value: invested, color: 'var(--flow-investment)' },
+    { key: 'left', label: 'Ancora disponibili', value: left, color: 'var(--positive-soft)' },
+  ].filter((b) => b.value > 0).map((b) => ({ ...b, width: pct(b.value) }))
+
+  // Confronto con il mese scorso allo stesso giorno, e proiezione a fine mese (dal 7° giorno).
+  const prev = shiftMonth(cur, -1)
+  const sameDay = String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')
+  const prevToDate = computeFlowSummary(ds, opsBetween(ds.operations, `${prev}-01`, `${prev}-${sameDay}`)).expenses
+  const dim = daysInMonth(cur)
+  const projected = dayNum >= 7 && dayNum < dim && flow.expenses > 0 ? Math.round((flow.expenses / dayNum) * dim) : null
+
+  // Dove vanno i soldi: prime 4 categorie di spesa, il resto in «Altro».
+  const cats = computeCategoryBreakdown(ds, ops, ['necessary', 'additional']).sort((a, b) => b.total - a.total)
+  const top = cats.slice(0, 4).map((c) => ({ name: plainName(c.name), full: c.name, total: c.total, color: categoryColor(ledger.state.config, c.name, 'expense') }))
+  const rest = cats.slice(4).reduce((n, c) => n + c.total, 0)
+  if (rest > 0) top.push({ name: 'Altro', full: 'Altre categorie', total: rest, color: 'var(--border-strong)' })
+  const catSum = top.reduce((n, c) => n + c.total, 0) || 1
+  const catList = top.map((c) => ({ ...c, width: `${(c.total / catSum) * 100}%`, share: c.total / catSum }))
+
+  // Risparmio degli ultimi 6 mesi (il corrente è parziale): barre sopra/sotto lo zero.
+  const flows = computeMonthlyFlows(ds, ds.operations, monthRange(shiftMonth(cur, -5), cur))
+  const posMax = Math.max(0, ...flows.map((m) => m.savings))
+  const negMax = Math.max(0, ...flows.map((m) => -m.savings))
+  const range = posMax + negMax || 1
+  const zero = (posMax / range) * 100
+  const closed = flows.filter((m) => m.month !== cur && (m.income > 0 || m.necessary + m.additional > 0))
+  const avg = closed.length ? Math.round(closed.reduce((n, m) => n + m.savings, 0) / closed.length) : null
+
   return {
-    flow,
-    worth,
     currency: ds.baseCurrency,
     demo: finance.source === 'demo',
-    rate: flow.income > 0 ? flow.savings / flow.income : null,
-    bar: [
-      { key: 'necessary', label: 'Necessarie', value: flow.necessary, width: pct(flow.necessary), color: 'var(--flow-necessary)' },
-      { key: 'additional', label: 'Aggiuntive', value: flow.additional, width: pct(flow.additional), color: 'var(--flow-additional)' },
-      { key: 'invested', label: 'Investite', value: invested, width: pct(invested), color: 'var(--flow-investment)' },
-    ],
+    monthLabel: monthName(cur),
+    flow,
+    worth,
+    bar,
+    over: Math.max(out - flow.income, 0),
+    prevLabel: monthName(prev),
+    pace: prevToDate > 0 ? { prev: prevToDate, diff: flow.expenses - prevToDate, markAt: pct(prevToDate) } : null,
+    projected,
+    cats: catList,
+    catsLabel: `Spese per categoria: ${catList.map((c) => `${c.name} ${formatPercent(c.share, 0)}`).join(', ')}`,
+    barLabel: `Delle entrate di ${monthName(cur)}: ${bar.map((b) => `${b.label} ${money(b.value, ds.baseCurrency)}`).join(', ')}`,
+    savings: {
+      zero: `${zero}%`,
+      avg,
+      months: flows.map((m) => {
+        const h = (Math.abs(m.savings) / range) * 100
+        return {
+          month: m.month,
+          label: monthName(m.month, monthShortFmt),
+          current: m.month === cur,
+          value: m.savings,
+          neg: m.savings < 0,
+          top: `${m.savings >= 0 ? zero - h : zero}%`,
+          height: `${Math.max(h, m.savings === 0 ? 0 : 2)}%`,
+        }
+      }),
+    },
   }
 })
 const financeLinks: QuickLink[] = [
@@ -210,6 +345,16 @@ const financeLinks: QuickLink[] = [
           <p class="hero__date">{{ fmtLongDay(today) }}</p>
           <h1>{{ greeting }}</h1>
         </div>
+        <ul v-if="!waitingToday" class="rings" aria-label="Avanzamento di oggi">
+          <li v-for="r in rings" :key="r.id" class="rings__item" :title="`${r.label}: ${r.total ? `${r.done} su ${r.total}` : 'niente previsto oggi'}`">
+            <HomeRing :value="r.value" :color="r.color" :size="58" :stroke="6">
+              <UiIcon v-if="r.total && r.done === r.total" name="check" :size="18" class="rings__ok" />
+              <template v-else>{{ r.text }}</template>
+            </HomeRing>
+            <span class="rings__label">{{ r.label }}</span>
+            <span class="sr-only">{{ r.total ? `${r.done} su ${r.total}` : 'niente previsto' }}</span>
+          </li>
+        </ul>
         <RouterLink
           v-if="!waitingToday"
           :to="{ name: 'agenda-rewards' }"
@@ -331,7 +476,16 @@ const financeLinks: QuickLink[] = [
           <RouterLink :to="{ name: 'agenda-calendar' }" class="tile__open" aria-label="Apri il calendario"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
         </header>
         <UiSkeleton v-if="waiting.agenda" variant="list" :count="3" label="Caricamento dell'agenda…" />
-        <ul v-else-if="nextList.length" class="events">
+        <ol v-if="!waiting.agenda" class="load" aria-label="Impegni nelle prossime due settimane">
+          <li v-for="d in load14" :key="d.date">
+            <RouterLink :to="{ name: 'agenda-today', query: { giorno: d.date } }" class="load__day" :class="[`lv${d.level}`, { we: d.weekend }]" :title="d.title" :aria-label="d.title">
+              <span class="load__l" aria-hidden="true">{{ d.letter }}</span>
+              <span class="load__n num" aria-hidden="true">{{ dayNum(d.date) }}</span>
+              <span class="load__dots" aria-hidden="true"><i v-for="k in Math.min(d.n, 3)" :key="k" /></span>
+            </RouterLink>
+          </li>
+        </ol>
+        <ul v-if="!waiting.agenda && nextList.length" class="events">
           <li v-for="o in nextList" :key="`${o.commitment.id}-${o.date}`">
             <RouterLink
               :to="{ name: 'agenda-today', query: { giorno: o.date } }"
@@ -351,7 +505,7 @@ const financeLinks: QuickLink[] = [
             </RouterLink>
           </li>
         </ul>
-        <div v-else class="empty"><UiIcon name="sun" />Niente in programma nelle prossime due settimane.</div>
+        <div v-else-if="!waiting.agenda" class="empty"><UiIcon name="sun" />Niente in programma nelle prossime due settimane.</div>
       </section>
 
       <!-- La tua settimana: benessere e diario -->
@@ -383,10 +537,12 @@ const financeLinks: QuickLink[] = [
             </p>
           </div>
           <dl class="kpis">
-            <div v-for="k in wellKpis" :key="k.label" class="kpi">
+            <div v-for="k in wellTrends" :key="k.label" class="kpi">
               <dt><span aria-hidden="true">{{ k.emoji }}</span> {{ k.label }}</dt>
               <dd class="num">{{ k.value }}</dd>
               <span v-if="k.hint" class="kpi__hint">{{ k.hint }}</span>
+              <HomeSpark :values="k.values" :titles="k.titles" :color="k.color" :min="'min' in k ? k.min : undefined" />
+              <span v-if="k.delta" class="kpi__delta" :class="k.delta.tone">{{ k.delta.text }}</span>
             </div>
           </dl>
         </div>
@@ -401,10 +557,12 @@ const financeLinks: QuickLink[] = [
         </header>
         <UiSkeleton v-if="waiting.goals" variant="list" :count="3" label="Caricamento degli obiettivi…" />
         <template v-else>
-          <div class="counters">
-            <div><strong class="num">{{ activeGoals.length }}</strong><span>attivi</span></div>
-            <div><strong class="num">{{ formatPercent(avgProgress, 0) }}</strong><span>avanzamento</span></div>
-            <div><strong class="num">{{ doneGoals }}</strong><span>raggiunti</span></div>
+          <div class="gsum">
+            <HomeRing :value="avgProgress ?? 0" color="var(--series-3)" :size="84" :stroke="9" :label="formatPercent(avgProgress, 0)" />
+            <div class="gsum__text">
+              <span class="eyebrow">Avanzamento medio</span>
+              <span class="gsum__counts"><strong class="num">{{ activeGoals.length }}</strong> attivi · <strong class="num">{{ doneGoals }}</strong> raggiunti</span>
+            </div>
           </div>
           <ul v-if="topGoals.length" class="goals">
             <li v-for="g in topGoals" :key="g.goal.id" class="goal">
@@ -417,7 +575,10 @@ const financeLinks: QuickLink[] = [
                 <div class="bar" role="progressbar" :aria-valuenow="Math.round(g.progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="g.goal.title">
                   <span :style="{ width: `${g.progress * 100}%`, background: `var(${g.area.color})` }" />
                 </div>
-                <span v-if="g.next" class="goal__next">{{ g.next.title }}<template v-if="g.next.due"> · {{ fmtShortDay(g.next.due) }}</template></span>
+                <span v-if="g.auto" class="goal__auto" :class="AUTO_STATUS[g.auto.current.status].tone">
+                  <i aria-hidden="true" />{{ AUTO_STATUS[g.auto.current.status].label }} · rispettato {{ g.auto.met }}/{{ g.auto.evaluated }} mesi
+                </span>
+                <span v-else-if="g.next" class="goal__next">{{ g.next.title }}<template v-if="g.next.due"> · {{ fmtShortDay(g.next.due) }}</template></span>
               </div>
             </li>
           </ul>
@@ -434,32 +595,104 @@ const financeLinks: QuickLink[] = [
         </header>
 
         <div v-if="fin" class="fin">
-          <div class="fin__worth">
-            <span class="eyebrow">Patrimonio netto</span>
-            <span class="fin__big num">{{ formatMoney(fin.worth.netWorth, fin.currency) }}</span>
-            <div class="fin__split">
-              <span><i class="dot" style="background: var(--series-5)" />Liquidità <strong class="num">{{ formatMoney(fin.worth.liquidity, fin.currency) }}</strong></span>
-              <span><i class="dot" style="background: var(--flow-investment)" />Investimenti <strong class="num">{{ formatMoney(fin.worth.investments, fin.currency) }}</strong></span>
+          <!-- 1. Com'è andato il mese finora: un numero e una barra -->
+          <div class="fin__now">
+            <div class="fin__head">
+              <span class="eyebrow">{{ fin.monthLabel }}, fino a oggi</span>
+              <span v-if="fin.demo" class="tag">Dati dimostrativi</span>
             </div>
-            <span v-if="fin.demo" class="tag">Dati dimostrativi</span>
+
+            <div class="fin__hero">
+              <div class="fin__save">
+                <span class="fin__big num" :class="fin.flow.savings >= 0 ? 'pos' : 'neg'">{{ money(fin.flow.savings, fin.currency, true) }}</span>
+                <span class="fin__caption">{{ fin.flow.savings >= 0 ? 'messi da parte' : 'spesi più di quanto è entrato' }}</span>
+              </div>
+              <dl class="fin__io">
+                <div><dt><i class="dot" style="background: var(--flow-income)" />Entrate</dt><dd class="num">{{ money(fin.flow.income, fin.currency) }}</dd></div>
+                <div><dt><i class="dot" style="background: var(--flow-necessary)" />Spese</dt><dd class="num">{{ money(fin.flow.expenses, fin.currency) }}</dd></div>
+              </dl>
+            </div>
+
+            <div class="mbar">
+              <div class="mbar__track" role="img" :aria-label="fin.barLabel">
+                <span v-for="b in fin.bar" :key="b.key" :style="{ width: b.width, background: b.color }" :title="`${b.label}: ${money(b.value, fin.currency)}`" />
+              </div>
+              <span
+                v-if="fin.pace"
+                class="mbar__mark"
+                :style="{ left: fin.pace.markAt }"
+                :title="`Spese di ${fin.prevLabel} allo stesso giorno: ${money(fin.pace.prev, fin.currency)}`"
+              />
+            </div>
+            <ul class="mlegend">
+              <li v-for="b in fin.bar" :key="b.key"><i class="dot" :style="{ background: b.color }" />{{ b.label }} <strong class="num">{{ money(b.value, fin.currency) }}</strong></li>
+              <li v-if="fin.pace"><i class="mlegend__mark" />{{ fin.prevLabel }} allo stesso giorno</li>
+            </ul>
+
+            <ul class="fin__notes">
+              <li v-if="fin.pace" :class="fin.pace.diff <= 0 ? 'good' : 'bad'">
+                <UiIcon :name="fin.pace.diff <= 0 ? 'check' : 'alert'" :size="15" />
+                <span>
+                  <strong class="num">{{ money(Math.abs(fin.pace.diff), fin.currency) }}</strong>
+                  {{ fin.pace.diff <= 0 ? 'di spese in meno' : 'di spese in più' }} rispetto a {{ fin.prevLabel }} allo stesso giorno
+                </span>
+              </li>
+              <li v-if="fin.over > 0" class="bad">
+                <UiIcon name="alert" :size="15" />
+                <span>Le uscite superano le entrate di <strong class="num">{{ money(fin.over, fin.currency) }}</strong></span>
+              </li>
+              <li v-if="fin.projected">
+                <UiIcon name="trend" :size="15" />
+                <span>A questo ritmo, a fine mese circa <strong class="num">{{ money(fin.projected, fin.currency) }}</strong> di spese</span>
+              </li>
+            </ul>
           </div>
 
-          <div class="fin__month">
-            <div class="fin__month-head">
-              <span class="eyebrow">{{ fmtMonthYear(today) }}</span>
-              <span v-if="fin.rate !== null" class="tag" :class="fin.rate >= 0 ? 'tag--pos' : 'tag--neg'">Risparmio {{ formatPercent(fin.rate, 0) }}</span>
+          <div class="fin__cols">
+            <!-- 2. Dove vanno i soldi: una barra divisa per categoria -->
+            <div class="cats">
+              <span class="eyebrow">Dove vanno i soldi</span>
+              <template v-if="fin.cats.length">
+                <div class="cats__bar" role="img" :aria-label="fin.catsLabel">
+                  <span v-for="c in fin.cats" :key="c.full" :style="{ width: c.width, background: c.color }" :title="`${c.full}: ${money(c.total, fin.currency)}`" />
+                </div>
+                <ul>
+                  <li v-for="c in fin.cats" :key="c.full" :title="c.full">
+                    <i class="dot" :style="{ background: c.color }" />
+                    <span class="cats__name">{{ c.name }}</span>
+                    <span class="cats__pct num">{{ formatPercent(c.share, 0) }}</span>
+                    <strong class="cats__val num">{{ money(c.total, fin.currency) }}</strong>
+                  </li>
+                </ul>
+              </template>
+              <p v-else class="muted small">Ancora nessuna spesa questo mese.</p>
             </div>
-            <dl class="flows">
-              <div><dt><i class="dot" style="background: var(--flow-income)" />Entrate</dt><dd class="num">{{ formatMoney(fin.flow.income, fin.currency) }}</dd></div>
-              <div><dt><i class="dot" style="background: var(--flow-necessary)" />Spese</dt><dd class="num">{{ formatMoney(fin.flow.expenses, fin.currency) }}</dd></div>
-              <div><dt>Risparmio</dt><dd class="num" :class="fin.flow.savings >= 0 ? 'pos' : 'neg'">{{ formatMoney(fin.flow.savings, fin.currency, { sign: true }) }}</dd></div>
-            </dl>
-            <div class="flowbar" role="img" :aria-label="`Uscite del mese rispetto alle entrate`">
-              <span v-for="s in fin.bar" :key="s.key" :style="{ width: s.width, background: s.color }" :title="`${s.label}: ${formatMoney(s.value, fin.currency)}`" />
+
+            <!-- 3. Risparmio mese per mese -->
+            <div class="sav">
+              <div class="sav__head">
+                <span class="eyebrow">Risparmio, ultimi 6 mesi</span>
+                <span v-if="fin.savings.avg !== null" class="sav__avg">media <strong class="num" :class="fin.savings.avg >= 0 ? 'pos' : 'neg'">{{ money(fin.savings.avg, fin.currency, true) }}</strong>/mese</span>
+              </div>
+              <ol class="sav__plot" :style="{ '--zero': fin.savings.zero }">
+                <li v-for="m in fin.savings.months" :key="m.month" :class="{ 'is-current': m.current }" :title="`${m.label}${m.current ? ' (in corso)' : ''}: ${money(m.value, fin.currency, true)}`">
+                  <span class="sav__bar" :class="{ 'is-neg': m.neg }" :style="{ top: m.top, height: m.height }" />
+                  <span class="sr-only">{{ m.label }}: {{ money(m.value, fin.currency, true) }}</span>
+                </li>
+              </ol>
+              <ol class="sav__labels" aria-hidden="true">
+                <li v-for="m in fin.savings.months" :key="m.month" :class="{ 'is-current': m.current }">{{ m.label }}</li>
+              </ol>
             </div>
-            <div class="legend">
-              <span v-for="s in fin.bar" :key="s.key"><i class="dot" :style="{ background: s.color }" />{{ s.label }}</span>
-            </div>
+          </div>
+
+          <!-- 4. Patrimonio, in una riga -->
+          <div class="fin__worth">
+            <span>Patrimonio netto <strong class="num">{{ money(fin.worth.netWorth, fin.currency) }}</strong></span>
+            <span class="fin__worth-split">
+              <span><i class="dot" style="background: var(--series-5)" />Liquidità <span class="num">{{ money(fin.worth.liquidity, fin.currency) }}</span></span>
+              <span><i class="dot" style="background: var(--flow-investment)" />Investimenti <span class="num">{{ money(fin.worth.investments, fin.currency) }}</span></span>
+            </span>
           </div>
         </div>
         <UiSkeleton v-else-if="waiting.finance" variant="lines" :count="4" label="Caricamento delle finanze…" />
@@ -711,13 +944,46 @@ const financeLinks: QuickLink[] = [
 .kpi dt { font-size: 0.76rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi dd { margin: 0; font-size: 1.3rem; font-weight: 500; letter-spacing: -0.02em; }
 .kpi__hint { font-size: 0.72rem; color: var(--text-muted); }
+.kpi__delta { font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-top: 2px; }
+.kpi__delta.pos { color: var(--positive-strong); }
+.kpi__delta.neg { color: var(--negative); }
 
-/* ---- Contatori ---- */
-.counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: var(--radius-sm); background: var(--surface-2); }
-.counters div { display: flex; flex-direction: column; align-items: center; padding: 12px 6px; min-width: 0; }
-.counters div + div { border-left: 1px solid var(--border); }
-.counters strong { font-size: 1.35rem; font-weight: 500; letter-spacing: -0.02em; }
-.counters span { font-size: 0.74rem; color: var(--text-muted); }
+/* ---- Prossime due settimane: carico per giorno ---- */
+.load { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.load__day {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border-radius: 10px;
+  background: var(--surface-2); color: var(--text-secondary); line-height: 1.1; transition: transform 0.15s var(--ease-spring), box-shadow 0.15s ease;
+}
+.load__day:hover { text-decoration: none; transform: translateY(-2px); box-shadow: 0 0 0 1.5px var(--mod); }
+.load__day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.load__day.we { background: color-mix(in srgb, var(--surface-2) 60%, var(--surface)); }
+.load__day.lv1 { background: color-mix(in srgb, var(--mod) 18%, var(--surface)); color: var(--text-primary); }
+.load__day.lv2 { background: color-mix(in srgb, var(--mod) 38%, var(--surface)); color: var(--text-primary); }
+.load__day.lv3 { background: color-mix(in srgb, var(--mod) 62%, var(--surface)); color: var(--text-primary); }
+.load__l { font-size: 0.62rem; font-weight: 600; text-transform: uppercase; opacity: 0.75; }
+.load__n { font-size: 0.86rem; font-weight: 600; }
+.load__dots { display: flex; gap: 2px; height: 4px; }
+.load__dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--text-primary); opacity: 0.7; }
+
+/* ---- Anelli di oggi ---- */
+.rings { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; gap: 14px; }
+.rings__item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rings__item :deep(.ring) { background: rgba(255, 255, 255, 0.7); border-radius: 50%; }
+.rings__item :deep(.ring__track) { stroke: color-mix(in srgb, var(--on-brand) 12%, transparent); }
+.rings__ok { color: var(--positive-strong); }
+.rings__label { font-size: 0.74rem; font-weight: 600; opacity: 0.85; }
+
+/* ---- Riepilogo obiettivi: anello dell'avanzamento medio ---- */
+.gsum { display: flex; align-items: center; gap: var(--space-4); padding: 14px 16px; border-radius: var(--radius); background: var(--mod-soft); }
+.gsum :deep(.ring__label) { font-size: 1.05rem; }
+.gsum__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gsum__counts { font-size: 0.86rem; color: var(--text-secondary); }
+.gsum__counts strong { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
+.goal__auto { display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal__auto i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
+.goal__auto.pos i { background: var(--positive); }
+.goal__auto.warn i { background: var(--status-warning); }
+.goal__auto.neg i { background: var(--negative); }
 
 /* ---- Obiettivi ---- */
 .goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
@@ -730,22 +996,64 @@ const financeLinks: QuickLink[] = [
 .goal__next { font-size: 0.76rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Finanze ---- */
-.fin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--space-4); }
-.fin__worth { display: flex; flex-direction: column; gap: 6px; padding: 20px; border-radius: var(--radius); background: var(--mod-soft); }
-.fin__big { font-size: clamp(1.7rem, 2.6vw, 2.3rem); font-weight: 500; letter-spacing: -0.04em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fin__split { display: flex; flex-direction: column; gap: 4px; margin-top: auto; padding-top: var(--space-3); font-size: 0.84rem; color: var(--text-secondary); }
-.fin__split span { display: flex; align-items: center; }
-.fin__split strong { margin-left: auto; font-weight: 550; color: var(--text-primary); }
-.fin__month { display: flex; flex-direction: column; gap: var(--space-3); padding: 4px 4px 0; }
-.fin__month-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
-.flows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
-.flows div { min-width: 0; }
-.flows dt { display: flex; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
-.flows dd { margin: 2px 0 0; font-size: 1.15rem; font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.flowbar { display: flex; height: 12px; border-radius: 999px; background: var(--grid); overflow: hidden; gap: 2px; }
-.flowbar span { height: 100%; transition: width 0.6s var(--ease-out); transform-origin: left; animation: home-grow 0.9s var(--ease-out) 0.15s backwards; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; color: var(--text-muted); }
-.legend span { display: inline-flex; align-items: center; }
+.fin { display: flex; flex-direction: column; gap: var(--space-5); }
+.fin__now { display: flex; flex-direction: column; gap: 12px; }
+.fin__head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.fin__hero { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); flex-wrap: wrap; }
+.fin__save { display: flex; flex-direction: column; min-width: 0; }
+.fin__big { font-size: clamp(2rem, 3.4vw, 2.7rem); font-weight: 600; letter-spacing: -0.04em; line-height: 1.05; white-space: nowrap; }
+.fin__big.pos { color: var(--positive-strong); }
+.fin__caption { font-size: 0.86rem; color: var(--text-secondary); }
+.fin__io { display: flex; gap: var(--space-5); margin: 0; }
+.fin__io dt { display: flex; align-items: center; font-size: 0.78rem; color: var(--text-secondary); }
+.fin__io dd { margin: 2px 0 0; font-size: 1.1rem; font-weight: 550; letter-spacing: -0.02em; white-space: nowrap; }
+
+.mbar { position: relative; padding: 4px 0; }
+.mbar__track { display: flex; gap: 2px; height: 16px; border-radius: 6px; background: var(--grid); overflow: hidden; }
+.mbar__track span { height: 100%; transform-origin: left; animation: home-grow 0.9s var(--ease-out) 0.15s backwards; }
+.mbar__mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--text-primary); box-shadow: 0 0 0 2px var(--surface); }
+.mlegend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.78rem; color: var(--text-secondary); }
+.mlegend li { display: inline-flex; align-items: center; gap: 4px; }
+.mlegend strong { font-weight: 600; color: var(--text-primary); }
+.mlegend__mark { width: 2px; height: 12px; margin-right: 4px; border-radius: 2px; background: var(--text-primary); }
+
+.fin__notes { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fin__notes li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 0.84rem; color: var(--text-secondary); }
+.fin__notes li :deep(svg) { flex: none; margin-top: 2px; color: var(--text-muted); }
+.fin__notes li.good { background: var(--positive-soft); }
+.fin__notes li.good :deep(svg) { color: var(--positive-strong); }
+.fin__notes li.bad { background: var(--negative-soft); }
+.fin__notes li.bad :deep(svg) { color: var(--negative); }
+.fin__notes strong { color: var(--text-primary); font-weight: 600; }
+
+.fin__cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.cats, .sav { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cats__bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.cats__bar span { height: 100%; transform-origin: left; animation: home-grow 0.9s var(--ease-out) 0.15s backwards; }
+.cats ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cats li { display: flex; align-items: center; gap: 2px; font-size: 0.82rem; }
+.cats__name { flex: 1; min-width: 0; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cats__pct { width: 3.2em; text-align: right; color: var(--text-muted); }
+.cats__val { min-width: 5.5em; text-align: right; font-weight: 600; white-space: nowrap; }
+
+.sav__head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sav__avg { font-size: 0.78rem; color: var(--text-muted); }
+.sav__avg strong { font-weight: 600; }
+.sav__plot, .sav__labels { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.sav__plot { position: relative; height: 96px; }
+.sav__plot::after { content: ''; position: absolute; left: 0; right: 0; top: var(--zero); height: 1px; background: var(--border-strong); }
+.sav__plot li { position: relative; }
+.sav__bar { position: absolute; left: 50%; width: min(22px, 100%); transform: translateX(-50%); border-radius: 4px; background: var(--positive); }
+.sav__bar.is-neg { background: var(--negative); }
+.is-current .sav__bar { opacity: 0.55; }
+.sav__labels li { text-align: center; font-size: 0.72rem; color: var(--text-muted); text-transform: capitalize; }
+.sav__labels li.is-current { color: var(--text-primary); font-weight: 600; }
+
+.fin__worth { display: flex; justify-content: space-between; align-items: center; gap: 6px 16px; flex-wrap: wrap; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--mod-soft); font-size: 0.86rem; color: var(--text-secondary); }
+.fin__worth strong { margin-left: 4px; font-size: 1.05rem; font-weight: 600; color: var(--text-primary); }
+.fin__worth-split { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8rem; }
+.fin__worth-split > span { display: inline-flex; align-items: center; gap: 2px; }
+.fin__worth-split .num { color: var(--text-primary); font-weight: 550; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .link {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px;
@@ -757,10 +1065,10 @@ const financeLinks: QuickLink[] = [
 
 /* Riquadri stretti (in base alla loro larghezza, non a quella della finestra): le due metà vanno una sotto l'altra. */
 @container (max-width: 600px) {
-  .fin { grid-template-columns: minmax(0, 1fr); }
+  .fin__cols { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 420px) {
-  .flows dd { font-size: 1rem; }
+  .fin__io dd { font-size: 1rem; }
 }
 
 /* ---- Responsive ---- */
@@ -778,13 +1086,15 @@ const financeLinks: QuickLink[] = [
   .tile--next, .tile--week, .tile--goals, .tile--fin { grid-area: auto; }
   .hero { padding: 22px 16px 16px; border-radius: 22px; }
   .today__todo, .today__side { padding: 16px; }
+  .rings { margin: 0; width: 100%; justify-content: space-around; }
 }
 @media (max-width: 480px) {
   .tile { padding: 16px; }
   .strip__mood { width: 28px; height: 28px; font-size: 0.85rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero__lvl, .tile, .flowbar span, .bar span, .check, .chip { transition: none; }
-  .hero__lvl-bar span, .strip__bar { animation: none; }
+  .hero__lvl, .tile, .bar span, .check, .chip { transition: none; }
+  .hero__lvl-bar span, .strip__bar, .mbar__track span, .cats__bar span { animation: none; }
+  .load__day { transition: none; }
 }
 </style>

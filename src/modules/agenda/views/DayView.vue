@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Pagina del giorno: impegni (task, eventi, abitudini), check-in dello stato psicofisico
+ * Pagina del giorno: in cima gli impegni (task, eventi, abitudini), poi la data, le missioni e il check-in dello stato psicofisico
  * (sonno, allenamento, alimentazione, brain, cura di sé, solidarietà) e diario.
  * Si può scorrere ai giorni precedenti per completarli; il giorno è anche nell'indirizzo (?giorno=aaaa-mm-gg).
  * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra).
@@ -120,6 +120,43 @@ useOpenFromQuery(() => void writeJournal())
   <div ref="rootEl" class="dv">
     <UiAlert v-if="days.saveFailed" tone="critical" title="Salvataggio non riuscito">Il browser non permette di salvare i dati: le ultime modifiche andranno perse alla chiusura.</UiAlert>
 
+    <!-- Impegni: in cima, prima ancora della data -->
+    <div class="dv__top stack">
+      <section v-if="isToday && agenda.overdue.length" class="panel panel--alert">
+        <h2 class="panel__title"><UiIcon name="alert" /> In ritardo</h2>
+        <ul class="list"><OccurrenceRow v-for="o in agenda.overdue" :key="o.commitment.id + o.date" :occurrence="o" /></ul>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head">
+          <h2 class="panel__title"><UiIcon name="checkCircle" /> Impegni <span v-if="!isToday" class="muted small">{{ fmtLongDay(date) }}</span> <span v-if="tasks.length" class="muted small num">{{ tasks.length - tasksOpen }}/{{ tasks.length }}</span></h2>
+          <div class="row">
+            <UiButton size="sm" variant="ghost" icon="plus" @click="agenda.openEditor({ date, kind: 'task' })">Task</UiButton>
+            <UiButton size="sm" variant="ghost" icon="calendar" @click="agenda.openEditor({ date, kind: 'event' })">Evento</UiButton>
+          </div>
+        </div>
+        <ul v-if="events.length || tasks.length" class="list">
+          <OccurrenceRow v-for="o in events" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" />
+          <OccurrenceRow v-for="o in tasks" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" />
+        </ul>
+        <p v-else class="muted small">Nessun impegno {{ isToday ? 'per oggi' : 'in questo giorno' }}.</p>
+
+        <template v-if="dayHabits.length">
+          <h3 class="dv__sub">Abitudini <span class="muted num">{{ habitsDone }}/{{ dayHabits.length }}</span></h3>
+          <ul class="hb">
+            <li v-for="h in dayHabits" :key="h.id">
+              <button type="button" class="hb__btn" :class="{ on: habits.isDone(h.id, date) }" :aria-pressed="habits.isDone(h.id, date)" :style="{ '--c': `var(${h.color})` }" @click="habits.toggle(h.id, date)">
+                <span aria-hidden="true">{{ h.emoji }}</span>
+                <span class="hb__name">{{ h.name }}</span>
+                <small v-if="periodLabel(h, habits.doneSet(h.id), date)" class="muted">{{ periodLabel(h, habits.doneSet(h.id), date) }}</small>
+                <UiIcon v-if="habits.isDone(h.id, date)" name="check" :size="15" class="hb__tick" />
+              </button>
+            </li>
+          </ul>
+        </template>
+      </section>
+    </div>
+
     <div class="dv__bar">
       <UiPeriodNav :label="fmtLongDay(date)" :is-current="isToday" :swipe="false" @prev="date = addDaysTo(date, -1)" @next="date = addDaysTo(date, 1)" @current="date = agenda.today" />
       <nav class="dv__progress" aria-label="Sezioni della giornata">
@@ -132,43 +169,8 @@ useOpenFromQuery(() => void writeJournal())
     </div>
 
     <div ref="layoutEl" class="dv__layout">
-      <!-- Impegni -->
+      <!-- Missioni e prossimi giorni -->
       <div class="dv__plan stack">
-        <section v-if="isToday && agenda.overdue.length" class="panel panel--alert">
-          <h2 class="panel__title"><UiIcon name="alert" /> In ritardo</h2>
-          <ul class="list"><OccurrenceRow v-for="o in agenda.overdue" :key="o.commitment.id + o.date" :occurrence="o" /></ul>
-        </section>
-
-        <section class="panel">
-          <div class="panel__head">
-            <h2 class="panel__title"><UiIcon name="checkCircle" /> Impegni <span v-if="tasks.length" class="muted small num">{{ tasks.length - tasksOpen }}/{{ tasks.length }}</span></h2>
-            <div class="row">
-              <UiButton size="sm" variant="ghost" icon="plus" @click="agenda.openEditor({ date, kind: 'task' })">Task</UiButton>
-              <UiButton size="sm" variant="ghost" icon="calendar" @click="agenda.openEditor({ date, kind: 'event' })">Evento</UiButton>
-            </div>
-          </div>
-          <ul v-if="events.length || tasks.length" class="list">
-            <OccurrenceRow v-for="o in events" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" />
-            <OccurrenceRow v-for="o in tasks" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" />
-          </ul>
-          <p v-else class="muted small">Nessun impegno {{ isToday ? 'per oggi' : 'in questo giorno' }}.</p>
-
-          <template v-if="dayHabits.length">
-            <h3 class="dv__sub">Abitudini <span class="muted num">{{ habitsDone }}/{{ dayHabits.length }}</span></h3>
-            <ul class="hb">
-              <li v-for="h in dayHabits" :key="h.id">
-                <button type="button" class="hb__btn" :class="{ on: habits.isDone(h.id, date) }" :aria-pressed="habits.isDone(h.id, date)" :style="{ '--c': `var(${h.color})` }" @click="habits.toggle(h.id, date)">
-                  <span aria-hidden="true">{{ h.emoji }}</span>
-                  <span class="hb__name">{{ h.name }}</span>
-                  <small v-if="periodLabel(h, habits.doneSet(h.id), date)" class="muted">{{ periodLabel(h, habits.doneSet(h.id), date) }}</small>
-                  <UiIcon v-if="habits.isDone(h.id, date)" name="check" :size="15" class="hb__tick" />
-                </button>
-              </li>
-            </ul>
-          </template>
-        </section>
-
-        <!-- Dopo gli impegni: prima ciò che c'è da fare, poi i punti che vale -->
         <QuestsPanel :date="date" />
 
         <section v-if="isToday && week.length" class="panel">
@@ -182,8 +184,8 @@ useOpenFromQuery(() => void writeJournal())
 
       <!-- Check-in psicofisico -->
       <div class="dv__check stack">
-        <SleepSection id="sec-sleep" v-model="draft.sleep" v-model:weight="draft.weight" :last-weight="lastWeight" />
-        <WorkoutSection id="sec-workouts" v-model="draft.workouts" />
+        <SleepSection id="sec-sleep" v-model="draft.sleep" />
+        <WorkoutSection id="sec-workouts" v-model="draft.workouts" v-model:weight="draft.weight" :last-weight="lastWeight" />
         <FoodSection id="sec-food" v-model="draft.food" />
         <BrainSection id="sec-brain" v-model="draft.brain" :recent-titles="recentTitles" />
         <CareSection id="sec-care" v-model="draft.care" :days-since="careDaysSince" />

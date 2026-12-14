@@ -4,13 +4,27 @@ import { uid } from '@/core/utils/persisted'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import DaySection from './DaySection.vue'
 import CategoryChips from './CategoryChips.vue'
-import { INTENSITIES, type Workout } from '../../domain/daylog'
+import { INTENSITIES, fmtWeight, normalizeWeight, type Workout } from '../../domain/daylog'
 import { useDayStore } from '../../store/dayStore'
 
+/** `lastWeight`: ultima pesata prima di questo giorno, per mostrare la differenza. */
+const props = defineProps<{ lastWeight?: { date: string; kg: number } | null }>()
 const workouts = defineModel<Workout[]>({ required: true })
+/** Peso del giorno (kg), facoltativo: sta con l'attività fisica. */
+const weight = defineModel<number | null>('weight', { default: null })
 const store = useDayStore()
 
 const total = computed(() => workouts.value.reduce((a, w) => a + (w.minutes ?? 0), 0))
+const summary = computed(() => [total.value ? `${total.value} min` : '', weight.value !== null ? `⚖️ ${fmtWeight(weight.value)}` : ''].filter(Boolean).join(' · '))
+
+function setWeight(v: string) {
+  weight.value = v.trim() === '' ? null : normalizeWeight(v)
+}
+const delta = computed(() => {
+  if (weight.value === null || !props.lastWeight) return null
+  const d = Math.round((weight.value - props.lastWeight.kg) * 10) / 10
+  return d === 0 ? 'invariato' : `${d > 0 ? '+' : '−'}${fmtWeight(Math.abs(d))}`
+})
 const filled = computed(() => workouts.value.some((w) => w.type.trim() || w.minutes))
 
 async function add(type: string) {
@@ -23,7 +37,7 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
 </script>
 
 <template>
-  <DaySection section="workouts" emoji="🏋️" title="Allenamento" :filled="filled" :summary="total ? `${total} min` : ''">
+  <DaySection section="workouts" emoji="🏋️" title="Allenamento" :filled="filled" :summary="summary">
     <ul v-if="workouts.length" class="dy-list">
       <li v-for="(w, i) in workouts" :key="w.id" class="dy-item">
         <div class="dy-item__row">
@@ -44,5 +58,25 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
       </li>
     </ul>
     <CategoryChips section="workouts" placeholder="Es. Tennis, Arrampicata…" @pick="add" @added="add" />
+
+    <div class="dy-field wk__weight">
+      <label class="dy-label" for="day-weight">⚖️ Peso <em class="wk__opt">(facoltativo)</em></label>
+      <div class="wk__row">
+        <span class="wk__kg">
+          <input id="day-weight" type="text" inputmode="decimal" class="input num" :value="weight === null ? '' : String(weight).replace('.', ',')" placeholder="—" autocomplete="off" @change="setWeight(($event.target as HTMLInputElement).value)" />
+          <span aria-hidden="true">kg</span>
+        </span>
+        <span v-if="delta" class="dy-hint">{{ delta }} dall'ultima pesata</span>
+        <span v-else-if="lastWeight && weight === null" class="dy-hint">Ultima: {{ fmtWeight(lastWeight.kg) }}</span>
+      </div>
+    </div>
   </DaySection>
 </template>
+
+<style scoped>
+.wk__weight { padding-top: 14px; border-top: 1px solid var(--border); }
+.wk__opt { font-style: normal; color: var(--text-muted); }
+.wk__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wk__kg { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.wk__kg .input { width: 96px; text-align: center; }
+</style>

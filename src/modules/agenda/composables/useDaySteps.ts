@@ -7,7 +7,8 @@ import { SECTIONS, type SectionId } from '../domain/daylog'
 /**
  * Check-in a passi sugli schermi a una colonna (telefono, tablet in verticale): le sezioni della giornata diventano
  * una fisarmonica, una aperta alla volta e le altre chiuse in una riga con il riepilogo; «Avanti» apre la prossima
- * ancora da compilare. Sugli schermi larghi le sezioni restano tutte aperte, come prima.
+ * ancora da compilare. Sugli schermi larghi più sezioni possono stare aperte insieme.
+ * In entrambi i casi, aprendo un giorno le sezioni già compilate partono chiuse (resta visibile il riepilogo).
  *
  * La pagina del giorno lo crea con `provideDaySteps`; ogni `DaySection` lo legge con `useDaySteps`.
  */
@@ -16,6 +17,10 @@ export interface DaySteps {
   active: Ref<boolean>
   /** Sezione aperta (null = tutte chiuse). */
   open: Ref<SectionId | null>
+  /** Schermi larghi: sezioni aperte (all'apertura del giorno, quelle non ancora compilate). */
+  expanded: Ref<Set<SectionId>>
+  /** Vero se la sezione è aperta, secondo la modalità dello schermo. */
+  isOpen(id: SectionId): boolean
   /** Apre o chiude una sezione toccandone la riga. */
   toggle(id: SectionId): void
   /** Prossima sezione da compilare dopo `id` (ricominciando dall'inizio), null se sono tutte compilate. */
@@ -34,9 +39,15 @@ const KEY: InjectionKey<DaySteps> = Symbol('daySteps')
 export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>): DaySteps {
   const active = useMediaQuery(STEPS_MEDIA)
   const firstToFill = () => SECTIONS.find((s) => !filled.value.has(s.id))?.id ?? null
+  const toFill = () => new Set(SECTIONS.filter((s) => !filled.value.has(s.id)).map((s) => s.id))
   const open = ref<SectionId | null>(firstToFill())
+  const expanded = ref<Set<SectionId>>(toFill())
   // Un altro giorno: si riparte dalla sua prima sezione da compilare (dopo che la bozza del giorno è stata caricata).
-  watch(date, () => (open.value = firstToFill()), { flush: 'post' })
+  watch(date, () => {
+    open.value = firstToFill()
+    expanded.value = toFill()
+  }, { flush: 'post' })
+  const isOpen = (id: SectionId) => (active.value ? open.value === id : expanded.value.has(id))
 
   async function scrollTo(id: SectionId) {
     await nextTick()
@@ -48,12 +59,19 @@ export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>):
     return order.find((s) => !filled.value.has(s.id)) ?? null
   }
   function toggle(id: SectionId) {
+    if (!active.value) {
+      const next = new Set(expanded.value)
+      if (!next.delete(id)) next.add(id)
+      expanded.value = next
+      return
+    }
     open.value = open.value === id ? null : id
     // Chiudendosi, la sezione aperta sopra fa salire quella toccata: la si riporta in vista.
     if (open.value) void scrollTo(id)
   }
   function show(id: SectionId) {
     if (active.value) open.value = id
+    else if (!expanded.value.has(id)) expanded.value = new Set([...expanded.value, id])
     void scrollTo(id)
   }
   function advance(id: SectionId) {
@@ -63,7 +81,7 @@ export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>):
     void scrollTo(id)
   }
 
-  const steps: DaySteps = { active, open, toggle, nextOf, advance, show }
+  const steps: DaySteps = { active, open, expanded, isOpen, toggle, nextOf, advance, show }
   provide(KEY, steps)
   return steps
 }
