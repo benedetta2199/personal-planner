@@ -10,11 +10,16 @@ import { SECTIONS, type SectionId } from '../domain/daylog'
  * ancora da compilare. Sugli schermi larghi più sezioni possono stare aperte insieme.
  * In entrambi i casi, aprendo un giorno le sezioni già compilate partono chiuse (resta visibile il riepilogo).
  *
+ * Sul telefono (`sheet`) ogni sezione è una piccola card: toccandola si apre un pannello dal basso per compilarla o
+ * leggerla, una alla volta; aprendo un giorno non si apre niente da solo.
+ *
  * La pagina del giorno lo crea con `provideDaySteps`; ogni `DaySection` lo legge con `useDaySteps`.
  */
 export interface DaySteps {
   /** Vero sugli schermi stretti: le sezioni si aprono una alla volta. */
   active: Ref<boolean>
+  /** Vero sul telefono: ogni sezione si apre in un pannello dal basso. */
+  sheet: Ref<boolean>
   /** Sezione aperta (null = tutte chiuse). */
   open: Ref<SectionId | null>
   /** Schermi larghi: sezioni aperte (all'apertura del giorno, quelle non ancora compilate). */
@@ -29,16 +34,22 @@ export interface DaySteps {
   advance(id: SectionId): void
   /** Porta in vista una sezione (e la apre, sugli schermi stretti). */
   show(id: SectionId): void
+  /** Chiude la sezione aperta (pannello del telefono). */
+  close(): void
 }
 
 /** Stessa soglia della pagina del giorno, che sotto i 1000 px va su una colonna sola. */
 export const STEPS_MEDIA = '(max-width: 1000px)'
+/** Stesso punto di passaggio del layout mobile dell'app (App.vue) e dei pannelli dal basso (UiDialog). */
+export const SHEET_MEDIA = '(max-width: 640px)'
 
 const KEY: InjectionKey<DaySteps> = Symbol('daySteps')
 
 export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>): DaySteps {
   const active = useMediaQuery(STEPS_MEDIA)
-  const firstToFill = () => SECTIONS.find((s) => !filled.value.has(s.id))?.id ?? null
+  const sheet = useMediaQuery(SHEET_MEDIA)
+  /** Sul telefono nessun pannello si apre da solo. */
+  const firstToFill = () => (sheet.value ? null : (SECTIONS.find((s) => !filled.value.has(s.id))?.id ?? null))
   const toFill = () => new Set(SECTIONS.filter((s) => !filled.value.has(s.id)).map((s) => s.id))
   const open = ref<SectionId | null>(firstToFill())
   const expanded = ref<Set<SectionId>>(toFill())
@@ -50,6 +61,7 @@ export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>):
   const isOpen = (id: SectionId) => (active.value ? open.value === id : expanded.value.has(id))
 
   async function scrollTo(id: SectionId) {
+    if (sheet.value) return
     await nextTick()
     document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
@@ -80,8 +92,11 @@ export function provideDaySteps(date: Ref<IsoDay>, filled: Ref<Set<SectionId>>):
     open.value = null
     void scrollTo(id)
   }
+  function close() {
+    open.value = null
+  }
 
-  const steps: DaySteps = { active, open, expanded, isOpen, toggle, nextOf, advance, show }
+  const steps: DaySteps = { active, sheet, open, expanded, isOpen, toggle, nextOf, advance, show, close }
   provide(KEY, steps)
   return steps
 }

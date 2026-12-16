@@ -46,6 +46,9 @@ export interface DayActivity {
 export interface Quest {
   id: string
   emoji: string
+  /** Nome breve, sul fronte della carta. */
+  title: string
+  /** L'obiettivo da raggiungere, sul retro della carta. */
   label: string
   /** Missioni dello stesso gruppo non escono lo stesso giorno. */
   group: string
@@ -56,25 +59,25 @@ const minutes = (list: { minutes: number | null }[]) => list.reduce((s, x) => s 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
 
 export const QUESTS: Quest[] = [
-  { id: 'sleep7', emoji: '😴', label: 'Dormi almeno 7 ore', group: 'sleep', test: (e) => (sleepMinutes(e.sleep) ?? 0) >= 420 },
-  { id: 'bed', emoji: '🌙', label: 'A nanna entro mezzanotte', group: 'sleep', test: (e) => !!e.sleep.bedtime && (toMin(e.sleep.bedtime) >= 18 * 60 || e.sleep.bedtime === '00:00') },
-  { id: 'water8', emoji: '💧', label: "Bevi 8 bicchieri d'acqua", group: 'food', test: (e) => (e.food.water ?? 0) >= 8 },
-  { id: 'veg', emoji: '🥦', label: 'Mangia verdura o frutta', group: 'food', test: (e) => e.food.flags.includes('veg') || e.food.flags.includes('fruit') },
-  { id: 'clean', emoji: '🥗', label: 'Niente dolci né cibo spazzatura (registra cosa mangi)', group: 'food', test: (e) => filledSections(e).has('food') && !e.food.flags.includes('sweets') && !e.food.flags.includes('junk') },
-  { id: 'move20', emoji: '🏋️', label: 'Allenati almeno 20 minuti', group: 'workouts', test: (e) => minutes(e.workouts) >= 20 },
-  { id: 'move', emoji: '🚶', label: 'Muoviti: registra un allenamento', group: 'workouts', test: (e) => e.workouts.length > 0 },
-  { id: 'brain20', emoji: '🧠', label: '20 minuti di brain', group: 'brain', test: (e) => minutes(e.brain) >= 20 },
-  { id: 'read', emoji: '📖', label: 'Leggi qualche pagina', group: 'brain', test: (e) => e.brain.some((b) => b.category.trim().toLowerCase() === 'lettura') },
-  { id: 'care', emoji: '🧴', label: 'Dedica un momento alla cura di te', group: 'care', test: (e) => e.care.length > 0 },
-  { id: 'skincare', emoji: '🌙', label: 'Skincare della sera', group: 'care', test: (e) => careHas(e.care, 'Skincare sera') },
-  { id: 'kind', emoji: '🤝', label: 'Fai un gesto solidale', group: 'solidarity', test: (e) => e.solidarity.length > 0 },
-  { id: 'journal', emoji: '✍️', label: 'Scrivi almeno qualche riga di diario', group: 'journal', test: (e) => e.text.trim().length >= 100 },
-  { id: 'grat', emoji: '🙏', label: 'Tre cose per cui essere grato/a', group: 'journal', test: (e) => e.gratitude.filter((g) => g.trim()).length >= 3 },
-  { id: 'mood', emoji: '🙂', label: 'Registra il tuo umore', group: 'journal', test: (e) => e.mood !== null },
-  { id: 'task', emoji: '✅', label: 'Completa almeno un task', group: 'plan', test: (_e, a) => a.tasks >= 1 },
-  { id: 'task3', emoji: '🚀', label: 'Completa 3 task', group: 'plan', test: (_e, a) => a.tasks >= 3 },
-  { id: 'habit', emoji: '🔁', label: "Spunta un'abitudine", group: 'plan', test: (_e, a) => a.habits >= 1 },
-  { id: 'full', emoji: '🌟', label: 'Compila tutte le sezioni della giornata', group: 'full', test: (e) => filledSections(e).size === SECTIONS.length },
+  { id: 'sleep7', emoji: '😴', title: 'Sonno pieno', label: 'Dormi almeno 7 ore', group: 'sleep', test: (e) => (sleepMinutes(e.sleep) ?? 0) >= 420 },
+  { id: 'bed', emoji: '🌙', title: 'Nanna presto', label: 'A nanna entro mezzanotte', group: 'sleep', test: (e) => !!e.sleep.bedtime && (toMin(e.sleep.bedtime) >= 18 * 60 || e.sleep.bedtime === '00:00') },
+  { id: 'water8', emoji: '💧', title: 'Idratazione', label: "Bevi 8 bicchieri d'acqua", group: 'food', test: (e) => (e.food.water ?? 0) >= 8 },
+  { id: 'veg', emoji: '🥦', title: 'Verde nel piatto', label: 'Mangia verdura o frutta', group: 'food', test: (e) => e.food.flags.includes('veg') || e.food.flags.includes('fruit') },
+  { id: 'clean', emoji: '🥗', title: 'Pasti puliti', label: 'Niente dolci né cibo spazzatura (registra cosa mangi)', group: 'food', test: (e) => filledSections(e).has('food') && !e.food.flags.includes('sweets') && !e.food.flags.includes('junk') },
+  { id: 'move20', emoji: '🏋️', title: 'Allenamento', label: 'Allenati almeno 20 minuti', group: 'workouts', test: (e) => minutes(e.workouts) >= 20 },
+  { id: 'move', emoji: '🚶', title: 'In movimento', label: 'Muoviti: registra un allenamento', group: 'workouts', test: (e) => e.workouts.length > 0 },
+  { id: 'brain20', emoji: '🧠', title: 'Mente attiva', label: '20 minuti di brain', group: 'brain', test: (e) => minutes(e.brain) >= 20 },
+  { id: 'read', emoji: '📖', title: 'Lettura', label: 'Leggi qualche pagina', group: 'brain', test: (e) => e.brain.some((b) => b.category.trim().toLowerCase() === 'lettura') },
+  { id: 'care', emoji: '🧴', title: 'Cura di te', label: 'Dedica un momento alla cura di te', group: 'care', test: (e) => e.care.length > 0 },
+  { id: 'skincare', emoji: '🌙', title: 'Skincare', label: 'Skincare della sera', group: 'care', test: (e) => careHas(e.care, 'Skincare sera') },
+  { id: 'kind', emoji: '🤝', title: 'Gesto gentile', label: 'Fai un gesto solidale', group: 'solidarity', test: (e) => e.solidarity.length > 0 },
+  { id: 'journal', emoji: '✍️', title: 'Diario', label: 'Scrivi almeno qualche riga di diario', group: 'journal', test: (e) => e.text.trim().length >= 100 },
+  { id: 'grat', emoji: '🙏', title: 'Gratitudine', label: 'Tre cose per cui essere grato/a', group: 'journal', test: (e) => e.gratitude.filter((g) => g.trim()).length >= 3 },
+  { id: 'mood', emoji: '🙂', title: 'Umore', label: 'Registra il tuo umore', group: 'journal', test: (e) => e.mood !== null },
+  { id: 'task', emoji: '✅', title: 'Primo task', label: 'Completa almeno un task', group: 'plan', test: (_e, a) => a.tasks >= 1 },
+  { id: 'task3', emoji: '🚀', title: 'Tris di task', label: 'Completa 3 task', group: 'plan', test: (_e, a) => a.tasks >= 3 },
+  { id: 'habit', emoji: '🔁', title: 'Abitudine', label: "Spunta un'abitudine", group: 'plan', test: (_e, a) => a.habits >= 1 },
+  { id: 'full', emoji: '🌟', title: 'Giornata piena', label: 'Compila tutte le sezioni della giornata', group: 'full', test: (e) => filledSections(e).size === SECTIONS.length },
 ]
 
 /** Generatore pseudo-casuale con seme: le stesse missioni per lo stesso giorno, su ogni dispositivo. */

@@ -14,7 +14,8 @@ import { categoryOf } from '../domain/catalog'
 import { isEvent, recurrenceLabel, type Occurrence } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
 
-const props = withDefaults(defineProps<{ occurrence: Occurrence; showDate?: boolean }>(), { showDate: true })
+/** `compact`: sul telefono una riga sola, senza cadenza e senza il «Oggi» che nella pagina del giorno è sottinteso. */
+const props = withDefaults(defineProps<{ occurrence: Occurrence; showDate?: boolean; compact?: boolean }>(), { showDate: true })
 const store = useAgendaStore()
 
 const c = computed(() => props.occurrence.commitment)
@@ -90,7 +91,7 @@ const badge = computed(() => {
   <li
     ref="li"
     class="occ"
-    :class="[`occ--${occurrence.status}`, { 'occ--projected': occurrence.projected, 'occ--event': event, 'occ--swiping': reveal > 0 }]"
+    :class="[`occ--${occurrence.status}`, { 'occ--projected': occurrence.projected, 'occ--event': event, 'occ--swiping': reveal > 0, 'occ--compact': compact }]"
     :style="reveal > 0 ? { '--sw': `${reveal}px` } : undefined"
   >
     <span v-if="swipeable" class="occ__swipe" :class="{ armed, undo: done }" aria-hidden="true">
@@ -121,7 +122,7 @@ const badge = computed(() => {
           <template v-else>{{ recurrenceLabel(c.repeat, c.start) }}<template v-if="c.mode === 'afterDone' && c.repeat.unit !== 'none'"> dal completamento</template></template>
         </span>
       </div>
-      <span class="occ__badge" :class="`occ__badge--${badge.tone}`">{{ badge.text }}</span>
+      <span class="occ__badge" :class="[`occ__badge--${badge.tone}`, { 'occ__badge--redundant': badge.text === 'Oggi' }]">{{ badge.text }}</span>
     </div>
   </li>
 </template>
@@ -190,5 +191,14 @@ const badge = computed(() => {
   .occ__row { flex-wrap: wrap; }
   .occ__body { flex-basis: calc(100% - 90px); }
   .occ__badge { margin-left: 70px; }
+}
+@media (max-width: 640px) {
+  .occ--compact .occ__row { flex-wrap: nowrap; gap: 10px; padding: 7px 2px; }
+  .occ--compact .occ__body { flex-basis: auto; }
+  .occ--compact .occ__meta { display: none; }
+  .occ--compact .occ__emoji { width: 28px; height: 28px; border-radius: 9px; font-size: 0.92rem; }
+  .occ--compact .occ__title { font-size: 0.92rem; }
+  .occ--compact .occ__badge { margin-left: 0; padding: 2px 8px; font-size: 0.7rem; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+  .occ--compact .occ__badge--redundant { display: none; }
 }
 </style>
