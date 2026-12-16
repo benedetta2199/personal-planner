@@ -16,6 +16,7 @@ import { usePayslipsStore, type ExistingPayslip } from '../store/payslipsStore'
 import type { StoredPayslip } from '../store/payslipsDb'
 import { isModuleSaved, saveNow } from '@/core/db/tableSync'
 import { persistedState } from '@/core/utils/persisted'
+import { safeUrl } from '@/core/utils/url'
 
 interface PayrollDraft {
   record: PayrollRecord
@@ -668,8 +669,8 @@ function onCardLeave(el: Element, done: () => void) {
             <span class="saved-item__label">{{ item.label }}</span>
             <UiBadge tone="good">{{ savedSummary(item.result) }}</UiBadge>
             <span class="saved-item__links small">
-              <a v-if="item.result.sheetUrl" :href="item.result.sheetUrl" target="_blank" rel="noopener">busta_paga_{{ item.year }}</a>
-              <template v-if="item.result.pdfUrl"> · <a :href="item.result.pdfUrl" target="_blank" rel="noopener">PDF in busta_paga/</a></template>
+              <a v-if="safeUrl(item.result.sheetUrl)" :href="safeUrl(item.result.sheetUrl)!" target="_blank" rel="noopener noreferrer">busta_paga_{{ item.year }}</a>
+              <template v-if="safeUrl(item.result.pdfUrl)"> · <a :href="safeUrl(item.result.pdfUrl)!" target="_blank" rel="noopener noreferrer">PDF in busta_paga/</a></template>
             </span>
           </li>
         </TransitionGroup>
@@ -840,7 +841,7 @@ function onCardLeave(el: Element, done: () => void) {
             {{ existingLabel(draft.sheetCheck.existing) }}
             <template v-if="draft.sheetCheck.existing.payslip.netPay !== null"> · netto {{ formatMoney(draft.sheetCheck.existing.payslip.netPay, 'EUR') }}</template>
             · {{ driveLabel(draft.sheetCheck.existing.payslip) }}
-            <template v-if="draft.sheetCheck.existing.payslip.pdfUrl"> · <a :href="draft.sheetCheck.existing.payslip.pdfUrl" target="_blank" rel="noopener">apri il PDF</a></template>
+            <template v-if="safeUrl(draft.sheetCheck.existing.payslip.pdfUrl)"> · <a :href="safeUrl(draft.sheetCheck.existing.payslip.pdfUrl)!" target="_blank" rel="noopener noreferrer">apri il PDF</a></template>
           </p>
           <label class="sheet-check__confirm small">
             <input v-model="draft.overwrite" type="checkbox" />

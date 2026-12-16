@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -122,10 +122,25 @@ function devApi(env: Record<string, string>): Plugin {
   }
 }
 
+/**
+ * Intestazioni di sicurezza delle pagine (Content-Security-Policy & co.) prese da vercel.json:
+ * `npm run preview` le applica come la produzione, così un blocco della CSP si vede già in locale.
+ * Nel dev server non si usano: Vite inietta script inline per l'aggiornamento a caldo.
+ */
+function productionHeaders(): Record<string, string> {
+  const config = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')) as {
+    headers?: { source: string; headers: { key: string; value: string }[] }[]
+  }
+  const all = config.headers?.find((h) => h.source === '/(.*)')?.headers ?? []
+  // Niente HSTS: preview gira in http su localhost.
+  return Object.fromEntries(all.filter((h) => h.key !== 'Strict-Transport-Security').map((h) => [h.key, h.value]))
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [vue(), devApi(env), pwa],
+    preview: { headers: productionHeaders() },
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },

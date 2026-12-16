@@ -53,21 +53,7 @@ export const GOAL_AREAS: GoalArea[] = [
 ]
 export const areaOf = (id: string): GoalArea => GOAL_AREAS.find((a) => a.id === id) ?? GOAL_AREAS[GOAL_AREAS.length - 1]
 
-/**
- * Indirizzo web normalizzato e sicuro da usare in un link: aggiunge «https://» se manca
- * e accetta solo http/https (niente `javascript:` o simili). Null se non valido.
- */
-export function safeUrl(raw: string | null | undefined): string | null {
-  const s = (raw ?? '').trim()
-  if (!s) return null
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`
-  try {
-    const u = new URL(withScheme)
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null
-  } catch {
-    return null
-  }
-}
+export { safeUrl } from '@/core/utils/url'
 
 /** Testo breve per mostrare un link: dominio senza «www.» più l'eventuale percorso. */
 export function linkLabel(url: string): string {

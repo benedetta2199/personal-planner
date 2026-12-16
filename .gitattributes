@@ -1,0 +1,3 @@
+# index.html sempre con a capo LF: l'hash dello script inline è nella Content-Security-Policy
+# di vercel.json e cambierebbe con gli a capo di Windows (CRLF).
+index.html text eol=lf

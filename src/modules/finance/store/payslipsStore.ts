@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { syncedState } from '@/core/db/tableSync'
-import type { PayrollRecord } from '../domain'
+import type { PayrollRecord } from '../domain/payroll.js'
 import { payslipKey, payslipsSync, type StoredPayslip } from './payslipsDb'
 
 /** Cedolino già salvato per lo stesso periodo, o con lo stesso PDF sotto un altro periodo. */

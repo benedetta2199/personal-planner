@@ -7,6 +7,7 @@
 //
 // Il client OAuth deve essere di tipo "App desktop" (Google Cloud Console →
 // API e servizi → Credenziali). Il token stampato va in GOOGLE_OAUTH_REFRESH_TOKEN.
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { OAuth2Client } from 'google-auth-library'
@@ -30,8 +31,13 @@ if (!clientId || !clientSecret) {
 const PORT = 53682
 const redirectUri = `http://127.0.0.1:${PORT}/callback`
 const client = new OAuth2Client({ clientId, clientSecret, redirectUri })
+// Valore casuale che Google rimanda al callback: così solo il ritorno da QUESTO login viene accettato
+// (un'altra pagina del browser non può chiamare il callback con un codice di un altro account).
+const state = randomBytes(24).toString('hex')
+const sameState = (v) => typeof v === 'string' && v.length === state.length && timingSafeEqual(Buffer.from(v), Buffer.from(state))
 const url = client.generateAuthUrl({
   access_type: 'offline',
+  state,
   prompt: 'consent',
   scope: ['https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets'],
 })
@@ -39,6 +45,10 @@ const url = client.generateAuthUrl({
 const server = createServer(async (req, res) => {
   const params = new URL(req.url ?? '/', redirectUri).searchParams
   if (!req.url?.startsWith('/callback')) return res.writeHead(404).end()
+  if (!sameState(params.get('state'))) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Richiesta non valida: riparti da `npm run google:auth`.')
+    return
+  }
   const code = params.get('code')
   if (!code) {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end(`Autorizzazione negata: ${params.get('error') ?? 'nessun codice'}`)

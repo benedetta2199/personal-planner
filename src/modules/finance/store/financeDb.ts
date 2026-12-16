@@ -9,26 +9,24 @@
 import type { Row, Rows, SyncedModuleDef } from '@/core/db/tableSync'
 import { day, isObj, str } from '@/core/db/rowHelpers'
 import { readJson, removeKey } from '@/core/utils/storage'
+// Import dai singoli moduli e non dal barrel `../domain`: questo file si carica all'avvio e il barrel
+// trascinerebbe nel bundle iniziale anche il parser dei cedolini e l'importatore dei fogli.
 import {
   buildResolver,
   CARD_THEMES,
   defaultLedger,
   isLedgerState,
-  mergeLedgers,
-  splitSubKey,
-  subKey,
   type AccountConfig,
-  type AccountType,
   type CardTheme,
   type CategoryConfig,
   type CategoryKind,
-  type ExpenseType,
   type InvestmentConfig,
-  type InvestmentPlan,
   type LedgerState,
-  type Operation,
-  type PlanFrequency,
-} from '../domain'
+} from '../domain/ledger.js'
+import { mergeLedgers } from '../domain/migration.js'
+import { splitSubKey, subKey } from '../domain/filters.js'
+import type { InvestmentPlan, PlanFrequency } from '../domain/plans.js'
+import type { AccountType, ExpenseType, Operation } from '../domain/types.js'
 
 const SETTINGS_KEY = 'finance.settings'
 /** Registro e cache delle versioni precedenti (salvataggio sul foglio Google). */

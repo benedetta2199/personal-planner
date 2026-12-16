@@ -5,7 +5,7 @@
  */
 import type { Row, Rows, SyncedModuleDef } from '@/core/db/tableSync'
 import { isObj, str } from '@/core/db/rowHelpers'
-import type { PayrollRecord } from '../domain'
+import type { PayrollRecord } from '../domain/payroll.js'
 
 export interface StoredPayslip extends PayrollRecord {
   /** Uguale a `recordKey` (anno-mese-tipo): un cedolino per periodo. */

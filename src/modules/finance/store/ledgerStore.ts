@@ -1,27 +1,22 @@
 import { defineStore } from 'pinia'
 import { syncedState } from '@/core/db/tableSync'
 import { financeSync, normalizeLedger } from './financeDb'
+// Import dai singoli moduli e non dal barrel `../domain`: vedi la nota in financeDb.ts.
+import { addDays, chargeDates, planEntryId, type InvestmentPlan, type PlanFrequency } from '../domain/plans.js'
 import {
-  addDays,
-  chargeDates,
-  planEntryId,
   defaultLedger,
   pickCategoryColor,
-  subKey,
   norm,
   seedCategories,
   uid,
   type AccountConfig,
   type CategoryConfig,
   type CategoryKind,
-  type ExpenseType,
-  type InvestmentPlan,
-  type PlanFrequency,
-  type FinanceDataset,
   type InvestmentConfig,
   type LedgerState,
-  type Operation,
-} from '../domain'
+} from '../domain/ledger.js'
+import { subKey } from '../domain/filters.js'
+import type { ExpenseType, FinanceDataset, Operation } from '../domain/types.js'
 
 /** Confronto profondo indipendente dall'ordine delle chiavi; i campi undefined sono ignorati. */
 function stable(v: unknown): unknown {
