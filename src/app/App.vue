@@ -3,7 +3,7 @@
  * Struttura dell'app: barra laterale (desktop e tablet) o barra in basso (mobile), avvisi globali
  * e pagina corrente. La navigazione vive in `shell/`; qui restano solo le parti che riguardano tutto.
  */
-import { computed, onErrorCaptured, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onErrorCaptured, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiButton from '@/core/ui/UiButton.vue'
@@ -16,6 +16,7 @@ import AppUpdate from './shell/AppUpdate.vue'
 import AppSwipeHint from './shell/AppSwipeHint.vue'
 import AppThemeDialog from './shell/AppThemeDialog.vue'
 import AppRouteProgress from './shell/AppRouteProgress.vue'
+import { notifyDialogOpen } from '@/modules/notifications/dialog'
 import { useSyncStatus } from './shell/useSyncStatus'
 import { usePageSwipe } from './shell/usePageSwipe'
 import { startDbSync } from './sync/dbSync'
@@ -42,10 +43,30 @@ const route = useRoute()
 watch(
   () => auth.isAuthenticated,
   (on) => {
-    if (on) startDbSync()
+    if (on) {
+      startDbSync()
+      refreshPush()
+    }
   },
   { immediate: true },
 )
+
+/** Finestra «Notifiche»: il suo codice si scarica solo la prima volta che si apre. */
+const NotifyDialog = defineAsyncComponent(() => import('@/modules/notifications/NotifyDialog.vue'))
+const notifyLoaded = ref(false)
+watch(notifyDialogOpen, (open) => open && (notifyLoaded.value = true))
+/**
+ * Se questo dispositivo ha già il permesso, ne risalva l'iscrizione push (il browser a volte la rinnova).
+ * Qualche secondo dopo l'avvio, per non rallentarlo e dare tempo alla sessione del database.
+ */
+function refreshPush() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  setTimeout(() => {
+    import('@/modules/notifications/push')
+      .then((m) => m.refreshSubscription())
+      .catch((e: unknown) => console.warn('[notifiche]', e))
+  }, 5000)
+}
 async function retryDb() {
   if (await auth.ensureDbSession()) await refresh()
 }
@@ -90,6 +111,7 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
     <AppTabBar class="shell__tabbar" />
     <AppSwipeHint :hint="swipeHint" />
     <AppThemeDialog />
+    <NotifyDialog v-if="notifyLoaded" />
   </div>
   <AppRouteProgress />
   <UiToastHost />

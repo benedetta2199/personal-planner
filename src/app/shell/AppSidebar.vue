@@ -6,6 +6,7 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import { readJson, writeJson } from '@/core/utils/storage'
 import { useMediaQuery } from '@/core/utils/useMediaQuery'
 import { openThemePicker } from '@/core/theme/theme'
+import { openNotifyDialog } from '@/modules/notifications/dialog'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { modules, type AppModule } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
@@ -118,6 +119,10 @@ const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue
       <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="status.message ?? 'Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario'" @click="saveNow()">
         <span class="cloud__dot" aria-hidden="true" />
         <span class="cloud__text" role="status">{{ chip.text }}</span>
+      </button>
+      <button type="button" class="logout" title="Notifiche e promemoria" aria-haspopup="dialog" @click="openNotifyDialog">
+        <UiIcon name="bell" :size="16" />
+        <span class="logout__text">Notifiche</span>
       </button>
       <button type="button" class="logout" title="Colori dell'app" aria-haspopup="dialog" @click="openThemePicker">
         <UiIcon name="palette" :size="16" />

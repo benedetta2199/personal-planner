@@ -12,6 +12,7 @@ import { useSlidingIndicator } from '@/core/ui/slidingIndicator'
 import { currentPrimaryAction, type PrimaryAction, type PrimaryMenuItem } from '@/core/ui/primaryAction'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { openThemePicker } from '@/core/theme/theme'
+import { openNotifyDialog } from '@/modules/notifications/dialog'
 import { prefersReducedMotion } from '@/core/gestures/motion'
 import { modules } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
@@ -91,6 +92,10 @@ function themeFromMenu() {
   open.value = null
   openThemePicker()
 }
+function notifyFromMenu() {
+  open.value = null
+  openNotifyDialog()
+}
 
 /** Toccando la voce della pagina in cui si è già, si torna in cima (come nelle app del telefono). */
 function topIfHere(path: string) {
@@ -169,6 +174,10 @@ function topIfHere(path: string) {
         <button type="button" role="menuitem" class="tbm__item" @click="goBackup">
           <UiIcon name="sheet" :size="18" />
           Backup finanze e dati
+        </button>
+        <button type="button" role="menuitem" class="tbm__item" @click="notifyFromMenu">
+          <UiIcon name="bell" :size="18" />
+          Notifiche
         </button>
         <button type="button" role="menuitem" class="tbm__item" @click="themeFromMenu">
           <UiIcon name="palette" :size="18" />

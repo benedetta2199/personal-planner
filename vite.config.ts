@@ -42,6 +42,8 @@ const pwa = VitePWA({
     navigateFallbackDenylist: [/^\/api\//],
     globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
     cleanupOutdatedCaches: true,
+    // Notifiche push: gestori di «push» e «notificationclick» (public/push-sw.js).
+    importScripts: ['push-sw.js'],
   },
 })
 

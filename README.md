@@ -73,6 +73,33 @@ continuano a modificare lo stato come sempre. A ogni modifica partono solo le ri
 rete restano in coda sul dispositivo. Rileggendo vince il database, riga per riga, tranne le modifiche
 ancora in coda. Nel browser resta una copia compressa per aprire l'app subito e senza rete.
 
+### Notifiche push
+
+Promemoria sul telefono e sul computer anche ad app chiusa: **bere acqua** (a intervalli, finché non segni
+l'obiettivo di bicchieri), **task di oggi** (un riepilogo al mattino con quelli in ritardo e gli eventi) e
+**scadenze** (impegni con preavviso, obiettivi e tappe con una data). Si configurano dalla voce «Notifiche»
+della barra laterale (su mobile: menu «Altro»); l'attivazione va fatta su ogni dispositivo.
+
+Come funziona: il browser si iscrive al servizio push con la chiave pubblica VAPID e l'iscrizione va in
+`push_subscriptions`. Ogni 10 minuti `pg_cron` di Supabase chiama `/api/notifications/dispatch` con
+`CRON_SECRET`; il server (`server/notifications.ts`) legge preferenze e dati come utente proprietario,
+calcola cosa è dovuto (`src/modules/notifications/domain/notify.ts`) e invia. `notification_log` evita i doppioni.
+
+Per attivarle, una volta sola:
+1. `npm run push:keys` → metti `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `CRON_SECRET` in `.env.local` e su Vercel, poi ripubblica.
+2. Applica `supabase/migrations/20261222120000_notifiche_push.sql` dal SQL Editor.
+3. Sempre dal SQL Editor, indirizzo e segreto per il cron (restano cifrati nel Vault, fuori dal codice):
+   ```sql
+   select vault.create_secret('https://<tuo-sito>.vercel.app/api/notifications/dispatch', 'notify_dispatch_url');
+   select vault.create_secret('<CRON_SECRET>', 'notify_dispatch_secret');
+   ```
+4. Nell'app: «Notifiche» → **Attiva qui** → **Invia una prova**.
+
+Su **iPhone/iPad** (iOS 16.4 o successivo) le notifiche arrivano solo all'app installata: Safari → Condividi →
+«Aggiungi alla schermata Home», poi aprila da lì. In sviluppo (`npm run dev`) il service worker non c'è: per
+provare in locale `npm run build && npm run preview`. Gli invii del cron si vedono in Supabase →
+Integrations → Cron → `growth-planner-notifiche`.
+
 ### Archivio degli anni chiusi
 
 Da Finanze → Gestione → Dati e backup si può chiudere un anno passato, dal più vecchio
