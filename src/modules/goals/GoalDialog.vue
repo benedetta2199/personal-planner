@@ -9,10 +9,12 @@ import { toast } from '@/core/ui/toast'
 import { uid } from '@/core/utils/persisted'
 import { GOAL_AREAS, safeUrl, type Goal } from './domain'
 import { useGoalsStore } from './store'
-import { AUTO_RULES, normalizeRule, ruleMeta, ruleTitle, type AutoRuleKind } from './autoRules'
+import { AUTO_RULES, normalizeRule, reviseRule, ruleCategory, ruleMeta, ruleTitle, type AutoRule, type AutoRuleKind } from './autoRules'
+import { catKey } from './insights'
 import { useAutoGoals } from './useAutoGoals'
 
-const props = defineProps<{ open: boolean; goal: Goal | null }>()
+/** `draft`: regola proposta da un suggerimento, da rivedere prima di creare l'obiettivo. */
+const props = defineProps<{ open: boolean; goal: Goal | null; draft?: AutoRule | null }>()
 const emit = defineEmits<{ close: [] }>()
 const store = useGoalsStore()
 const auto = useAutoGoals()
@@ -24,15 +26,27 @@ const MODES: { value: GoalMode; label: string }[] = [
 ]
 const mode = ref<GoalMode>('manual')
 const rule = reactive({ kind: 'category-cap' as string, category: '', amount: '' })
-const ruleOptions: ComboOption[] = AUTO_RULES.map((r) => ({ value: r.kind, label: r.label }))
+/** Le regole superate restano selezionabili solo per gli obiettivi che già le usano. */
+const ruleOptions = computed<ComboOption[]>(() => AUTO_RULES.filter((r) => !r.legacy || props.goal?.auto?.kind === r.kind).map((r) => ({ value: r.kind, label: r.label })))
 const categoryOptions = computed<ComboOption[]>(() => auto.categories.value.map((c) => ({ value: c, label: c })))
 const meta = computed(() => ruleMeta(rule.kind as AutoRuleKind) ?? AUTO_RULES[0])
-/** Importo scritto in euro («300» o «299,90») → centesimi. */
-const amountCents = computed(() => {
-  const n = Number(rule.amount.replace(/\./g, '').replace(',', '.'))
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null
+/** Importo scritto dall'utente nell'unità della regola: euro («299,90») → centesimi; percentuale o numero di acquisti → intero. */
+const amountValue = computed(() => {
+  const n = Number(rule.amount.replace(/\./g, '').replace(',', '.').replace('%', '').trim())
+  if (!rule.amount.trim() || !Number.isFinite(n) || n < 0) return null
+  return meta.value.unit === 'money' ? Math.round(n * 100) : Math.round(n)
 })
-const builtRule = computed(() => (mode.value === 'auto' ? normalizeRule({ kind: rule.kind, category: rule.category, amount: amountCents.value }) : null))
+const toInput = (r: AutoRule) => ('amount' in r ? ((ruleMeta(r.kind)?.unit ?? 'money') === 'money' ? String(r.amount / 100).replace('.', ',') : String(r.amount)) : '')
+const amountLabel = computed(() => {
+  switch (rule.kind) {
+    case 'save-rate': return 'Almeno (% delle entrate)'
+    case 'category-count': return 'Al massimo (acquisti al mese)'
+    case 'save-min': return `Almeno (${auto.baseCurrency.value} al mese)`
+    case 'liquidity-target': return `Liquidità da raggiungere (${auto.baseCurrency.value})`
+    default: return `Al massimo (${auto.baseCurrency.value} al mese)`
+  }
+})
+const builtRule = computed(() => (mode.value === 'auto' ? normalizeRule({ kind: rule.kind, category: rule.category, amount: amountValue.value }) : null))
 const titlePlaceholder = computed(() => (builtRule.value ? ruleTitle(builtRule.value, auto.money) : mode.value === 'auto' ? 'Es. Meno di 200 € al mese in Ristoranti' : 'Es. Correre una mezza maratona'))
 
 interface MilestoneForm { id: string; title: string; due: string; done: boolean }
@@ -55,10 +69,11 @@ watch(
     form.targetDate = g?.targetDate ?? ''
     form.manualProgress = g?.manualProgress ?? 0
     form.milestones = (g?.milestones ?? []).map((m) => ({ ...m, due: m.due ?? '' }))
-    mode.value = g?.auto ? 'auto' : 'manual'
-    rule.kind = g?.auto?.kind ?? 'category-cap'
-    rule.category = g?.auto && 'category' in g.auto ? g.auto.category : ''
-    rule.amount = g?.auto && 'amount' in g.auto ? String(g.auto.amount / 100).replace('.', ',') : ''
+    const r = g?.auto ?? (g ? null : props.draft ?? null)
+    mode.value = r ? 'auto' : 'manual'
+    rule.kind = r?.kind ?? 'category-cap'
+    rule.category = r ? ruleCategory(r) ?? '' : ''
+    rule.amount = r ? toInput(r) : ''
   },
   { immediate: true },
 )
@@ -83,10 +98,19 @@ function move(i: number, d: number) {
 function save() {
   if (!valid.value) return
   const isAuto = mode.value === 'auto' && !!builtRule.value
+  let autoRule: AutoRule | null = isAuto ? builtRule.value : null
+  const cur = new Date().toISOString().slice(0, 7)
+  if (autoRule && props.goal) {
+    // Modifica: la nuova soglia vale da questo mese, i mesi passati restano valutati con la loro.
+    autoRule = reviseRule(props.goal.auto, autoRule, cur, props.goal.createdAt?.slice(0, 7) || cur)
+  } else if (autoRule && props.draft && props.draft.kind === autoRule.kind && catKey(ruleCategory(props.draft) ?? '') === catKey(ruleCategory(autoRule) ?? '')) {
+    // Suggerimento ritoccato: resta «proposto» e conserva l'abitudine di partenza.
+    autoRule = { ...autoRule, origin: props.draft.origin, ...(props.draft.baseline !== undefined ? { baseline: props.draft.baseline } : {}) } as AutoRule
+  }
   const draft = {
-    title: form.title.trim() || (isAuto ? ruleTitle(builtRule.value!, auto.money) : ''),
+    title: form.title.trim() || (autoRule ? ruleTitle(autoRule, auto.money) : ''),
     area: isAuto ? 'finanze' : form.area,
-    auto: isAuto ? builtRule.value : null,
+    auto: autoRule,
     why: form.why.trim() || undefined,
     description: form.description.trim() || undefined,
     link: safeUrl(form.link) ?? undefined,
@@ -118,7 +142,7 @@ function remove() {
 
       <fieldset v-if="mode === 'auto'" class="gf__auto">
         <legend class="sr-only">Regola automatica</legend>
-        <p class="muted small">Ogni mese l'app controlla i movimenti delle Finanze e segna se la regola è stata rispettata.</p>
+        <p class="muted small">Ogni mese l'app controlla i movimenti delle Finanze e segna se la regola è stata rispettata. Se cambi la soglia, vale da questo mese: i mesi passati restano valutati con quella di allora.</p>
         <div class="gf__field">
           <span>Regola mensile</span>
           <UiCombobox v-model="rule.kind" :options="ruleOptions" label="Regola mensile" />
@@ -129,8 +153,8 @@ function remove() {
             <UiCombobox v-model="rule.category" :options="categoryOptions" label="Categoria di spesa" allow-create :empty-text="'Nessuna categoria di spesa'" />
           </div>
           <label v-if="meta.needsAmount" class="gf__field">
-            <span>{{ rule.kind === 'save-min' ? 'Almeno' : 'Al massimo' }} ({{ auto.baseCurrency.value }} al mese)</span>
-            <input v-model="rule.amount" class="input num" inputmode="decimal" placeholder="Es. 200" autocomplete="off" />
+            <span>{{ amountLabel }}</span>
+            <input v-model="rule.amount" class="input num" :inputmode="meta.unit === 'money' ? 'decimal' : 'numeric'" :placeholder="meta.unit === 'percent' ? 'Es. 15' : meta.unit === 'count' ? 'Es. 8' : 'Es. 200'" autocomplete="off" />
           </label>
         </div>
       </fieldset>

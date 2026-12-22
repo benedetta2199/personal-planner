@@ -5,6 +5,7 @@ import { syncedState } from '@/core/db/tableSync'
 import type { IsoDay } from '@/core/utils/dates'
 import type { Goal, GoalStatus, Milestone } from './domain'
 import { goalsSync } from './sync'
+import type { AutoRule } from './autoRules'
 
 export type GoalDraft = Pick<Goal, 'title' | 'area' | 'why' | 'description' | 'link' | 'targetDate' | 'manualProgress' | 'auto'> & { milestones: Omit<Milestone, 'id'>[] | Milestone[] }
 
@@ -41,6 +42,13 @@ export const useGoalsStore = defineStore('goals', () => {
     g.status = status
     g.completedAt = status === 'done' ? new Date().toISOString() : null
   }
+  /** Sostituisce la regola di un obiettivo automatico (revisione di fine mese) e, se indicato, il titolo. */
+  function setAuto(id: string, auto: AutoRule, title?: string) {
+    const g = byId(id)
+    if (!g?.auto) return
+    g.auto = auto
+    if (title) g.title = title
+  }
   function toggleMilestone(goalId: string, milestoneId: string) {
     const m = byId(goalId)?.milestones.find((x) => x.id === milestoneId)
     if (m) m.done = !m.done
@@ -60,5 +68,5 @@ export const useGoalsStore = defineStore('goals', () => {
     return out.sort((a, b) => a.date.localeCompare(b.date))
   }
 
-  return { state, saveFailed, goals, byId, add, update, remove, setStatus, toggleMilestone, addMilestone, datedItems }
+  return { state, saveFailed, goals, byId, add, update, remove, setStatus, setAuto, toggleMilestone, addMilestone, datedItems }
 })

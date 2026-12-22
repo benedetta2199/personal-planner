@@ -11,10 +11,11 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import { addDaysTo, daysBetween, fmtFullDate, fmtShortDay, relativeDays, todayDay } from '@/core/utils/dates'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
 import GoalDialog from './GoalDialog.vue'
+import SuggestionsPanel from './SuggestionsPanel.vue'
 import { areaOf, linkLabel, nextMilestone, safeUrl, type Goal, type GoalStatus } from './domain'
 import { useGoalsStore } from './store'
 import { useAutoGoals } from './useAutoGoals'
-import type { MonthCheck, MonthStatus, RuleEvaluation } from './autoRules'
+import { isSpendingRule, type AutoRule, type MonthCheck, type MonthStatus, type RuleEvaluation } from './autoRules'
 
 const store = useGoalsStore()
 const auto = useAutoGoals()
@@ -37,8 +38,10 @@ const doneThisYear = computed(() => store.goals.filter((g) => g.status === 'done
 const avgProgress = computed(() => (active.value.length ? active.value.reduce((s, g) => s + auto.progressOf(g), 0) / active.value.length : 0))
 const dueSoon = computed(() => store.datedItems(today, addDaysTo(today, 30)).filter((i) => !i.done && i.goal.status === 'active').length)
 
-const dialog = ref<{ open: boolean; goal: Goal | null }>({ open: false, goal: null })
-const edit = (goal: Goal | null) => (dialog.value = { open: true, goal })
+const dialog = ref<{ open: boolean; goal: Goal | null; draft: AutoRule | null }>({ open: false, goal: null, draft: null })
+const edit = (goal: Goal | null) => (dialog.value = { open: true, goal, draft: null })
+/** «Modifica» su un suggerimento: nuovo obiettivo con la regola proposta già compilata. */
+const customize = (draft: AutoRule) => (dialog.value = { open: true, goal: null, draft })
 usePrimaryAction({ label: 'Nuovo obiettivo', run: () => edit(null) })
 useOpenFromQuery(() => edit(null))
 
@@ -72,18 +75,48 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 const STATUS_LABEL: Record<MonthStatus, string> = { met: 'Rispettato', missed: 'Non rispettato', 'on-track': 'In linea', 'at-risk': 'A rischio', 'no-data': 'Nessun dato' }
 const monthShort = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'short' }).replace('.', '')
 const monthLong = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })
-const isSaving = (g: Goal) => g.auto?.kind === 'save-min' || g.auto?.kind === 'save-more'
+const fmt = (g: Goal, v: number) => auto.format(g.auto!, v)
 /** Riga del mese in corso: quanto speso/risparmiato rispetto alla soglia. */
 function currentText(g: Goal, c: MonthCheck): string {
-  const v = auto.money(c.value)
-  if (c.target === null) return isSaving(g) ? `Risparmiato finora ${v} · manca il mese precedente per il confronto` : `Speso finora ${v} · manca il mese precedente per il confronto`
-  const t = auto.money(c.target)
-  const ref = g.auto?.kind === 'category-less' || g.auto?.kind === 'save-more' ? `${t} il mese scorso` : t
-  return isSaving(g) ? `Risparmiato ${v} su ${ref}` : `Speso ${v} su ${ref}`
+  const r = g.auto!
+  const v = fmt(g, c.value)
+  if (c.target === null) return r.kind === 'save-more' ? `Risparmiato finora ${v} · manca il mese precedente per il confronto` : `Speso finora ${v} · manca il mese precedente per il confronto`
+  const t = fmt(g, c.target)
+  switch (r.kind) {
+    case 'category-less': return `Speso ${v} su ${t} il mese scorso`
+    case 'save-more': return `Risparmiato finora ${v} · ${t} il mese scorso`
+    case 'save-min': return `Risparmiato finora ${v} · obiettivo ${t}`
+    case 'save-rate': return `Tasso di risparmio previsto a fine mese ≈ ${v} · obiettivo ${t}`
+    case 'liquidity-target': return `Liquidità ${v} su ${t}`
+    case 'category-count': return `${v} su ${Math.round(c.target)} al massimo`
+    default: return `Speso ${v} su ${t}`
+  }
+}
+/** Seconda riga: stima a fine mese, margine settimanale o, se sforato, come limitare il danno. */
+function paceText(g: Goal, c: MonthCheck): string | null {
+  const r = g.auto!
+  if (c.target === null) return null
+  if (isSpendingRule(r)) {
+    if (c.status === 'missed') return r.kind === 'category-less' ? null : `Soglia superata di ${fmt(g, c.value - c.target)}: limitare il danno nei giorni che restano conta comunque.`
+    const parts: string[] = []
+    if (c.projected !== null) parts.push(`a fine mese ≈ ${fmt(g, c.projected)}`)
+    if (c.weekly !== null) parts.push(`margine: ${fmt(g, c.weekly)} a settimana`)
+    return parts.length ? parts.join(' · ') : null
+  }
+  if (r.kind === 'save-min' || r.kind === 'save-more') return c.projected !== null ? `a fine mese ≈ ${fmt(g, c.projected)}, con le entrate e le spese fisse attese` : null
+  if (r.kind === 'liquidity-target' && g.targetDate && c.value < c.target) {
+    const left = Math.max(1, (Number(g.targetDate.slice(0, 4)) - Number(today.slice(0, 4))) * 12 + Number(g.targetDate.slice(5, 7)) - Number(today.slice(5, 7)))
+    return `Servono circa ${auto.money(Math.ceil((c.target - c.value) / left))} al mese per arrivarci entro ${fmtFullDate(g.targetDate)}`
+  }
+  return null
 }
 /** Riempimento della barra del mese in corso: quota della soglia usata (spese) o raggiunta (risparmio). */
 const usage = (c: MonthCheck) => (c.target && c.target > 0 ? Math.min(1, Math.max(0, c.value / c.target)) : c.value > 0 ? 1 : 0)
-const historyTitle = (g: Goal, h: MonthCheck) => `${monthLong(h.month)} · ${STATUS_LABEL[h.status]}${h.status === 'no-data' ? '' : ` · ${isSaving(g) ? 'risparmiato' : 'speso'} ${auto.money(h.value)}${h.target !== null ? ` (soglia ${auto.money(h.target)})` : ''}`}`
+const historyTitle = (g: Goal, h: MonthCheck) => {
+  if (h.status === 'no-data') return `${monthLong(h.month)} · ${STATUS_LABEL[h.status]}`
+  const what = isSpendingRule(g.auto!) ? 'speso' : g.auto!.kind === 'liquidity-target' ? 'liquidità' : g.auto!.kind === 'save-rate' ? 'tasso' : 'risparmiato'
+  return `${monthLong(h.month)} · ${STATUS_LABEL[h.status]} · ${what} ${fmt(g, h.value)}${h.target !== null ? ` (soglia ${fmt(g, h.target)})` : ''}`
+}
 const summaryText = (e: RuleEvaluation) =>
   e.evaluated ? `Rispettato ${e.met} ${e.met === 1 ? 'mese' : 'mesi'} su ${e.evaluated}${e.streak > 1 ? ` · ${e.streak} di fila` : ''}` : 'Ancora nessun mese chiuso da valutare'
 </script>
@@ -101,6 +134,8 @@ const summaryText = (e: RuleEvaluation) =>
       <div class="kpi"><span class="kpi__label">Scadenze nei prossimi 30 giorni</span><span class="kpi__value num">{{ dueSoon }}</span></div>
       <div class="kpi"><span class="kpi__label">Raggiunti nel {{ today.slice(0, 4) }}</span><span class="kpi__value num">{{ doneThisYear }}</span></div>
     </div>
+
+    <SuggestionsPanel @customize="customize" />
 
     <UiSegmented v-model="filter" :options="FILTERS" label="Filtra obiettivi" class="gv__filter" />
 
@@ -144,12 +179,12 @@ const summaryText = (e: RuleEvaluation) =>
             <template v-else>
               <div class="auto__now">
                 <span class="auto__month small">{{ monthLong(e.current.month) }}</span>
+                <span v-if="g.auto.graduated" class="auto__badge small is-graduated" title="Abitudine consolidata: avviso solo se sforato">Consolidato</span>
                 <span class="auto__badge small" :class="`is-${e.current.status}`">{{ STATUS_LABEL[e.current.status] }}</span>
               </div>
               <div class="auto__bar" :class="`is-${e.current.status}`" role="img" :aria-label="currentText(g, e.current)"><span :style="{ width: pct(usage(e.current)) }" /></div>
-              <p class="small auto__text">
-                {{ currentText(g, e.current) }}<template v-if="e.current.projected !== null && e.current.status !== 'missed'"> · a fine mese ≈ {{ auto.money(e.current.projected) }}</template>
-              </p>
+              <p class="small auto__text">{{ currentText(g, e.current) }}</p>
+              <p v-if="paceText(g, e.current)" class="small auto__pace" :class="{ 'is-missed': e.current.status === 'missed' }">{{ paceText(g, e.current) }}</p>
               <ol class="auto__hist" :aria-label="summaryText(e)">
                 <li v-for="h in e.history" :key="h.month" :class="`is-${h.status}`" :title="historyTitle(g, h)">
                   <span class="auto__dot" aria-hidden="true"><UiIcon v-if="h.status === 'met'" name="check" :size="12" /><UiIcon v-else-if="h.status === 'missed'" name="close" :size="12" /></span>
@@ -193,7 +228,7 @@ const summaryText = (e: RuleEvaluation) =>
       </article>
     </div>
 
-    <GoalDialog :open="dialog.open" :goal="dialog.goal" @close="dialog.open = false" />
+    <GoalDialog :open="dialog.open" :goal="dialog.goal" :draft="dialog.draft" @close="dialog.open = false" />
   </div>
 </template>
 
@@ -259,6 +294,9 @@ const summaryText = (e: RuleEvaluation) =>
 .auto__bar.is-missed span { background: var(--negative); }
 .auto__bar.is-no-data span { background: var(--text-muted); }
 .auto__text { color: var(--text-primary); }
+.auto__pace { color: var(--text-secondary); margin-top: -4px; }
+.auto__pace.is-missed { color: var(--negative); }
+.auto__now .auto__badge.is-graduated { margin-left: auto; color: var(--text-secondary); }
 .auto__hist { list-style: none; margin: 4px 0 0; padding: 0; display: flex; gap: 6px; }
 .auto__hist li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
 .auto__dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px dashed var(--border-strong); color: #fff; }
