@@ -9,8 +9,26 @@ import { CATEGORIES, TEMPLATES, categoryOf, remindLabel, type CommitmentTemplate
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import { extraDays, isEvent, kindOf, recurrenceLabel, type Commitment, type CommitmentKind } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
+import { useGoogleStore } from '../store/googleStore'
+import { PLANNER_CALENDAR } from '../domain/gcal'
 
 const store = useAgendaStore()
+const google = useGoogleStore()
+/** Stato del collegamento con Google Calendar (nascosto se il server non è collegato a Google). */
+const googleText = computed(() => {
+  switch (google.state) {
+    case 'syncing':
+      return 'Aggiornamento in corso…'
+    case 'ok':
+      return google.lastSync
+        ? `Aggiornato alle ${google.lastSync.toLocaleTimeString('it', { hour: '2-digit', minute: '2-digit' })}`
+        : 'Aggiornato'
+    case 'error':
+      return google.message ?? 'Non riuscito'
+    default:
+      return 'In attesa'
+  }
+})
 const query = ref('')
 const showTemplates = ref(false)
 const kind = ref<CommitmentKind | 'all'>('all')
@@ -78,6 +96,15 @@ function download() {
       </div>
     </div>
 
+    <div v-if="google.state !== 'off'" class="cm__google" :class="`cm__google--${google.state}`" role="status">
+      <UiIcon :name="google.state === 'error' ? 'alert' : 'calendar'" :size="16" />
+      <span class="cm__google-txt">
+        <strong>Google Calendar</strong> · task ed eventi nel calendario «{{ PLANNER_CALENDAR }}», gli altri tuoi calendari qui in sola lettura.
+        <span class="cm__google-state">{{ googleText }}</span>
+      </span>
+      <UiButton size="sm" variant="ghost" icon="refresh" :disabled="google.state === 'syncing'" @click="google.syncNow()">Sincronizza ora</UiButton>
+    </div>
+
     <section v-if="showTemplates || !store.state.commitments.length" class="panel">
       <div class="panel__head">
         <h2 class="panel__title">Scadenze comuni</h2>
@@ -138,6 +165,14 @@ function download() {
 <style scoped>
 .cm { display: flex; flex-direction: column; gap: var(--space-4); }
 .cm__bar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cm__google { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-radius: var(--radius-lg); background: var(--surface); font-size: 0.88rem; color: var(--text-secondary); }
+.cm__google > :deep(svg) { flex: none; color: var(--text-primary); }
+.cm__google-txt { flex: 1; min-width: 0; }
+.cm__google-txt strong { color: var(--text-primary); font-weight: 600; }
+.cm__google-state { display: block; font-size: 0.8rem; color: var(--text-muted); }
+.cm__google--ok .cm__google-state { color: var(--positive); }
+.cm__google--error { box-shadow: inset 0 0 0 1.5px var(--critical-soft); }
+.cm__google--error > :deep(svg), .cm__google--error .cm__google-state { color: var(--negative); }
 .cm__filters { flex: 1; flex-wrap: wrap; gap: 10px; }
 .cm__kind { background: var(--surface); }
 .cm__evt { vertical-align: -2px; margin-right: 6px; color: var(--text-secondary); }

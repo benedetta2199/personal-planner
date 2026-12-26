@@ -1,5 +1,6 @@
 // Ottiene un refresh token OAuth per il TUO account Google, usato dall'app per
-// creare cartelle/fogli e caricare i PDF dei cedolini nel tuo Google Drive.
+// creare cartelle/fogli e caricare i PDF dei cedolini nel tuo Google Drive
+// e per tenere gli impegni dell'agenda nel tuo Google Calendar.
 //
 // Uso:
 //   GOOGLE_OAUTH_CLIENT_ID=... GOOGLE_OAUTH_CLIENT_SECRET=... npm run google:auth
@@ -39,7 +40,8 @@ const url = client.generateAuthUrl({
   access_type: 'offline',
   state,
   prompt: 'consent',
-  scope: ['https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets'],
+  // calendar: il calendario «Growth Planner» con gli impegni e la lettura degli altri calendari (vedi server/googleCalendar.ts).
+  scope: ['https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/calendar'],
 })
 
 const server = createServer(async (req, res) => {

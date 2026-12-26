@@ -13,11 +13,14 @@ import AgendaAddMenu from '../components/AgendaAddMenu.vue'
 import GameCelebration from '../components/game/GameCelebration.vue'
 import { useAgendaStore } from '../store/agendaStore'
 import { useAgendaAdd } from '../composables/useAgendaAdd'
+import { useGoogleStore } from '../store/googleStore'
 import { agendaTabs, tabOfPage } from '../sections'
 
 const store = useAgendaStore()
 const route = useRoute()
 const { items } = useAgendaAdd()
+/** Avvia il collegamento con Google Calendar: da qui in poi gli impegni modificati partono da soli. */
+useGoogleStore()
 
 /** Quattro schede; ognuna è attiva su tutte le sue pagine. «Oggi» mostra quanti impegni sono in ritardo. */
 const tabs = computed(() =>

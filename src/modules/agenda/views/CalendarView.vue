@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * Calendario mensile: task, eventi (barre che attraversano i giorni), tappe degli obiettivi e dettaglio del giorno scelto.
+ * Calendario mensile: task, eventi (barre che attraversano i giorni), eventi degli altri calendari Google (sola lettura),
+ * tappe degli obiettivi e dettaglio del giorno scelto.
  * Con il dito: swipe sul mese per il mese dopo/prima, sul giorno scelto per il giorno dopo/prima.
  */
 import { computed, ref } from 'vue'
@@ -21,12 +22,14 @@ import {
 } from '@/core/utils/dates'
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
+import GoogleEventRow from '../components/GoogleEventRow.vue'
 import { categoryOf, CATEGORIES } from '../domain/catalog'
 import { isEvent, type Occurrence } from '../domain/recurrence'
 import { fmtDuration, MOODS, sleepMinutes } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 import { useGameStore } from '../store/gameStore'
+import { useGoogleStore } from '../store/googleStore'
 import { useGoalsStore } from '@/modules/goals/store'
 import { areaOf } from '@/modules/goals/domain'
 
@@ -34,6 +37,7 @@ const store = useAgendaStore()
 const goals = useGoalsStore()
 const days = useDayStore()
 const game = useGameStore()
+const google = useGoogleStore()
 
 const month = ref(startOfMonth(store.today))
 const selected = ref<IsoDay>(store.today)
@@ -63,7 +67,20 @@ const goalByDay = computed(() => {
   }
   return map
 })
-const countOf = (d: IsoDay) => (byDay.value.get(d)?.length ?? 0) + (goalByDay.value.get(d)?.length ?? 0)
+/** Eventi Google per giorno, letti per tutta la griglia del mese. */
+google.useRange(range)
+const googleByDay = computed(() => {
+  const map = new Map<IsoDay, ReturnType<typeof google.eventsOn>>()
+  for (const d of weeks.value.flat()) {
+    const list = google.eventsOn(d)
+    if (list.length) map.set(d, list)
+  }
+  return map
+})
+const countOf = (d: IsoDay) => (byDay.value.get(d)?.length ?? 0) + (googleByDay.value.get(d)?.length ?? 0) + (goalByDay.value.get(d)?.length ?? 0)
+/** Posti rimasti nella casella dopo gli impegni (gli eventi Google vengono dopo, poi le tappe). */
+const googleChips = (d: IsoDay) => (googleByDay.value.get(d) ?? []).slice(0, Math.max(0, MAX_CHIPS - (byDay.value.get(d)?.length ?? 0)))
+const goalChips = (d: IsoDay) => (goalByDay.value.get(d) ?? []).slice(0, Math.max(0, MAX_CHIPS - (byDay.value.get(d)?.length ?? 0) - (googleByDay.value.get(d)?.length ?? 0)))
 
 /** L'evento era già in corso il giorno prima / prosegue il giorno dopo (la barra si unisce alla casella vicina, ma non tra una settimana e l'altra). */
 const joinsLeft = (o: Occurrence, d: IsoDay) => o.date < d && isoWeekday(d) !== 1
@@ -132,6 +149,7 @@ const dayItems = computed(() => byDay.value.get(selected.value) ?? [])
 const dayEvents = computed(() => dayItems.value.filter((o) => isEvent(o.commitment)))
 const dayTasks = computed(() => dayItems.value.filter((o) => !isEvent(o.commitment)))
 const dayGoals = computed(() => goalByDay.value.get(selected.value) ?? [])
+const dayGoogle = computed(() => googleByDay.value.get(selected.value) ?? [])
 const page = computed(() => days.get(selected.value))
 const pageBits = computed(() => {
   const e = page.value
@@ -208,13 +226,17 @@ const MAX_CHIPS = 3
                   <span v-if="!isEvent(o.commitment)" class="cal__dot" aria-hidden="true" />
                   <span class="cal__txt">{{ isEvent(o.commitment) && !showTitle(o, d) ? ' ' : o.commitment.title }}</span>
                 </span>
-                <span v-for="g in (goalByDay.get(d) ?? []).slice(0, Math.max(0, MAX_CHIPS - (byDay.get(d)?.length ?? 0)))" :key="g.goal.id + g.title" class="cal__chip cal__chip--goal" :class="{ 'st-done': g.done }" :title="g.title">
+                <span v-for="g in googleChips(d)" :key="g.id" class="cal__chip cal__chip--google" :class="{ 'join-l': g.start < d && isoWeekday(d) !== 1, 'join-r': g.end > d && isoWeekday(d) !== 7 }" :style="{ '--c': g.color }" :title="`${g.time ? `${g.time} ` : ''}${g.title} · ${g.calendar}`">
+                  <span class="cal__txt">{{ g.start < d && isoWeekday(d) !== 1 ? ' ' : g.time ? `${g.time} ${g.title}` : g.title }}</span>
+                </span>
+                <span v-for="g in goalChips(d)" :key="g.goal.id + g.title" class="cal__chip cal__chip--goal" :class="{ 'st-done': g.done }" :title="g.title">
                   <span aria-hidden="true">🏁</span><span class="cal__txt">{{ g.title }}</span>
                 </span>
                 <span v-if="countOf(d) > MAX_CHIPS" class="cal__more">+{{ countOf(d) - MAX_CHIPS }} altri</span>
               </span>
               <span class="cal__dots" aria-hidden="true">
                 <span v-for="o in (byDay.get(d) ?? []).slice(0, 4)" :key="o.commitment.id + o.date" :class="[`st-${o.status}`, { evt: isEvent(o.commitment) }]" :style="{ background: `var(${categoryOf(o.commitment.category).color})` }" />
+                <span v-for="g in (googleByDay.get(d) ?? []).slice(0, Math.max(0, 4 - (byDay.get(d)?.length ?? 0)))" :key="g.id" class="evt" :style="{ background: g.color }" />
                 <span v-if="goalByDay.get(d)?.length" class="goal" />
               </span>
             </button>
@@ -253,6 +275,10 @@ const MAX_CHIPS = 3
             <UiIcon name="chevronRight" :size="18" />
           </RouterLink>
 
+          <template v-if="dayGoogle.length">
+            <h3 class="cd__cap">Google Calendar</h3>
+            <ul class="list"><GoogleEventRow v-for="g in dayGoogle" :key="g.id" :event="g" :day="selected" /></ul>
+          </template>
           <template v-if="dayEvents.length">
             <h3 class="cd__cap">Eventi</h3>
             <ul class="list"><OccurrenceRow v-for="o in dayEvents" :key="o.commitment.id + o.date" :occurrence="o" :show-date="false" /></ul>
@@ -273,7 +299,7 @@ const MAX_CHIPS = 3
               </li>
             </ul>
           </template>
-          <div v-if="!dayItems.length && !dayGoals.length" class="cd__empty">
+          <div v-if="!dayItems.length && !dayGoals.length && !dayGoogle.length" class="cd__empty">
             <span aria-hidden="true">🌤️</span>
             <p class="muted small">Niente in programma. Una giornata libera!</p>
           </div>
@@ -341,6 +367,10 @@ const MAX_CHIPS = 3
 .cal__chip--event.join-l { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -7px; padding-left: 7px; }
 .cal__chip--event.join-r { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -7px; }
 .cal__chip--goal { color: var(--orange); font-weight: 600; background: color-mix(in srgb, var(--orange) 10%, transparent); }
+/* Eventi di Google Calendar: tinta del loro calendario, con il bordo pieno a sinistra. */
+.cal__chip.cal__chip--google { background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: inset 2px 0 0 var(--c); color: var(--text-primary); }
+.cal__chip--google.join-l { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -7px; padding-left: 7px; box-shadow: none; }
+.cal__chip--google.join-r { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -7px; }
 .cal__more { font-size: 0.7rem; color: var(--text-muted); padding-left: 6px; font-weight: 500; }
 .cal__dots { display: none; gap: 3px; flex-wrap: wrap; justify-content: center; }
 .cal__dots span { width: 6px; height: 6px; border-radius: 50%; }

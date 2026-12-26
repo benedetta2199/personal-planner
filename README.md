@@ -44,7 +44,7 @@ non serve `vercel dev`.
 | `npm run typecheck` | solo controllo dei tipi |
 | `npm run lint` | ESLint: solo regole che trovano errori, niente regole di stile |
 | `npm test` | test con Vitest (dominio e server) |
-| `npm run google:auth` | ottiene il refresh token OAuth per Google Drive |
+| `npm run google:auth` | ottiene il refresh token OAuth per Google Drive e Calendar |
 | `npm run pwa:icons` | rigenera le icone dell'app da `public/favicon.svg` |
 
 GitHub esegue lint, test e build a ogni push su `main` (`.github/workflows/ci.yml`).
@@ -72,6 +72,19 @@ dichiara come lo stato diventa righe e viceversa (es. `src/modules/habits/sync.t
 continuano a modificare lo stato come sempre. A ogni modifica partono solo le righe cambiate; senza
 rete restano in coda sul dispositivo. Rileggendo vince il database, riga per riga, tranne le modifiche
 ancora in coda. Nel browser resta una copia compressa per aprire l'app subito e senza rete.
+
+### Google Calendar
+
+`server/googleCalendar.ts` (`/api/agenda/google`) usa le stesse credenziali OAuth di Drive:
+- **Impegni → Google:** qualche secondo dopo ogni modifica l'app manda task ed eventi al calendario
+  «Growth Planner» del tuo account (creato da solo la prima volta). Il server tocca solo gli eventi cambiati,
+  riconoscendoli da una proprietà privata; quelli aggiunti a mano in quel calendario restano. Si modifica
+  dall'app: le modifiche fatte su Google a quegli eventi vengono sovrascritte.
+- **Google → app:** gli eventi degli altri calendari visibili compaiono in sola lettura in «Oggi» e nel Calendario.
+
+Per attivarlo: abilita *Google Calendar API* nel progetto Google Cloud del client OAuth, rigenera il token con
+`npm run google:auth` (ora chiede anche il permesso «calendar») e aggiorna `GOOGLE_OAUTH_REFRESH_TOKEN` in
+`.env.local` e su Vercel. Lo stato del collegamento è in Agenda → Pianifica → Gestisci.
 
 ### Notifiche push
 
