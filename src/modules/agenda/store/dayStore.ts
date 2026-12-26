@@ -11,7 +11,7 @@ import { blankEntry, compactEntry, FALLBACK_EMOJI, findCategory, isEmptyEntry, t
  * Salvate nel database; al primo avvio si importano le pagine scritte con le versioni precedenti.
  */
 export const useDayStore = defineStore('journal', () => {
-  /** Salvate nel database (tabella day_entries, categorie in user_settings), con una copia compressa nel browser. */
+  /** Salvate nel database (tabella day_entries, categorie e preferiti in user_settings), con una copia compressa nel browser. */
   const { state, saveFailed } = syncedState(daySync)
 
   const entries = computed(() => Object.values(state.value.entries).sort((a, b) => b.date.localeCompare(a.date)))
@@ -49,5 +49,17 @@ export const useDayStore = defineStore('journal', () => {
     if (c && emoji.trim()) c.emoji = emoji.trim()
   }
 
-  return { state, saveFailed, entries, get, blank, save, remove, allTags, categories, categoryEmoji, addCategory, removeCategory, setCategoryEmoji }
+  // ---- Gratitudine: motivi preferiti (stellina nel diario) -----------------------------
+  const gratitudeFavorites = computed(() => state.value.gratitudeFavorites ?? [])
+  const favKey = (text: string) => text.trim().toLowerCase()
+  const isFavorite = (text: string) => !!favKey(text) && gratitudeFavorites.value.some((f) => favKey(f) === favKey(text))
+  /** Mette o toglie un motivo di gratitudine dai preferiti (maiuscole/minuscole ignorate). */
+  function toggleFavorite(text: string) {
+    const t = text.trim().slice(0, 200)
+    if (!t) return
+    const list = gratitudeFavorites.value
+    state.value.gratitudeFavorites = isFavorite(t) ? list.filter((f) => favKey(f) !== favKey(t)) : [...list, t]
+  }
+
+  return { state, saveFailed, entries, get, blank, save, remove, allTags, categories, categoryEmoji, addCategory, removeCategory, setCategoryEmoji, gratitudeFavorites, isFavorite, toggleFavorite }
 })

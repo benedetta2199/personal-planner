@@ -9,7 +9,7 @@ defineProps<{ title?: string; subtitle?: string }>()
       <h1 v-if="title">{{ title }}</h1>
       <p v-if="subtitle || $slots.subtitle" class="muted small"><slot name="subtitle">{{ subtitle }}</slot></p>
     </div>
-    <div v-if="$slots.default" class="row"><slot /></div>
+    <div v-if="$slots.default" class="row ph__actions"><slot /></div>
   </header>
 </template>
 

@@ -1,17 +1,19 @@
 <script setup lang="ts">
 /**
- * Andamento dello stato psicofisico: medie del periodo, costanza giorno per giorno, sonno e dettagli.
+ * Riepilogo del benessere (nella Home): medie del periodo (7, 30, 90 giorni o l'anno in corso), costanza giorno per giorno,
+ * sonno, dettagli e i motivi di gratitudine principali (quelli con la stellina nel diario).
  * In cima una card per parametro con l'anteprima (valore e giorni del periodo): toccandola si apre il dettaglio completo
  * (costanza, grafici, elenchi). Sul telefono ci sono solo le card: i dettagli sono lì dentro.
+ * Sull'anno la costanza è a calendario: una colonna per settimana, una casella per giorno.
  */
 import { computed, ref } from 'vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
-import { addDaysTo, dayRange, fmtShortDay, fmtDayMonth, type IsoDay } from '@/core/utils/dates'
-import SleepChart from '../components/day/SleepChart.vue'
-import WeightChart from '../components/day/WeightChart.vue'
+import { addDaysTo, dayRange, fmtShortDay, fmtDayMonth, isoWeekday, startOfYear, type IsoDay } from '@/core/utils/dates'
+import SleepChart from './day/SleepChart.vue'
+import WeightChart from './day/WeightChart.vue'
 import { FOOD_FLAGS, MOODS, careHas, filledSections, fmtDuration, fmtSteps, fmtWeight, sleepMinutes, summarize, type DayEntry } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
@@ -20,14 +22,22 @@ const agenda = useAgendaStore()
 const days = useDayStore()
 const icon = days.categoryEmoji
 
-type Period = '7' | '30' | '90'
+type Period = '7' | '30' | '90' | 'year'
 const period = ref<Period>('30')
 const PERIODS: { value: Period; label: string }[] = [
   { value: '7', label: '7 giorni' },
   { value: '30', label: '30 giorni' },
   { value: '90', label: '90 giorni' },
+  { value: 'year', label: 'Anno' },
 ]
-const range = computed(() => dayRange(addDaysTo(agenda.today, 1 - Number(period.value)), agenda.today))
+const isYear = computed(() => period.value === 'year')
+/** L'anno è dal 1° gennaio a oggi. */
+const range = computed(() => dayRange(isYear.value ? startOfYear(agenda.today) : addDaysTo(agenda.today, 1 - Number(period.value)), agenda.today))
+/** Costanza sull'anno: righe = giorni della settimana, colonne = settimane; il primo giorno parte dal suo giorno della settimana. */
+const yearOffset = computed(() => isoWeekday(range.value[0]) - 1)
+const yearWeeks = computed(() => Math.ceil((yearOffset.value + range.value.length) / 7))
+const cellsStyle = computed(() => (isYear.value ? { '--w': yearWeeks.value } : undefined))
+const cellStyle = (i: number) => (isYear.value && i === 0 ? { gridRowStart: yearOffset.value + 1 } : undefined)
 const s = computed(() => summarize(days.get, range.value[0], agenda.today))
 
 const fmt1 = (v: number | null) => (v === null ? '—' : v.toFixed(1).replace('.', ','))
@@ -84,6 +94,18 @@ const fmtDiff = (d: number) => (d === 0 ? 'invariato' : `${d > 0 ? '+' : '−'}$
 
 const empty = computed(() => s.value.logged === 0)
 
+// ---- Gratitudine: motivi principali (stellina nel diario) ---------------------------
+const key = (t: string) => t.trim().toLowerCase()
+/** Ogni preferito con i giorni del periodo in cui compare tra le gratitudini. */
+const favorites = computed(() =>
+  days.gratitudeFavorites.map((text) => {
+    const k = key(text)
+    const n = range.value.filter((d) => days.get(d)?.gratitude.some((g) => key(g) === k)).length
+    return { text, days: n }
+  }),
+)
+const gratitudeDays = computed(() => range.value.filter((d) => days.get(d)?.gratitude.some((g) => g.trim())).length)
+
 // ---- Card con anteprima e dettaglio -------------------------------------------------
 type CardId = 'sleep' | 'workouts' | 'food' | 'brain' | 'care' | 'solidarity' | 'steps' | 'weight' | 'mood' | 'consistency'
 interface Card {
@@ -136,12 +158,12 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
   <div class="wb">
     <div class="wb__bar">
       <UiSegmented v-model="period" :options="PERIODS" label="Periodo" />
-      <span class="muted small">{{ fmtDayMonth(range[0]) }} – {{ fmtDayMonth(agenda.today) }} · {{ s.logged }} giorni registrati</span>
+      <span class="muted small">{{ isYear ? `Dal 1° gennaio ${agenda.today.slice(0, 4)}` : fmtDayMonth(range[0]) }} – {{ fmtDayMonth(agenda.today) }} · {{ s.logged }} giorni registrati</span>
     </div>
 
     <section v-if="empty" class="panel">
       <UiEmpty title="Ancora nessun dato in questo periodo" icon="sun">
-        Compila sonno, peso, allenamento, alimentazione, brain, cura di sé e solidarietà dalla pagina <RouterLink :to="{ name: 'agenda-today' }">Oggi</RouterLink>: qui vedrai medie e costanza.
+        Compila sonno, peso, allenamento, alimentazione, brain, cura di sé e solidarietà dalla pagina <RouterLink :to="{ name: 'agenda-today' }">Oggi</RouterLink> dell'agenda: qui vedrai medie e costanza.
       </UiEmpty>
     </section>
 
@@ -155,14 +177,32 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
         </button>
       </div>
 
+      <!-- Motivi principali per cui essere grati: si scelgono con la stellina nel diario -->
+      <section class="panel grt" aria-labelledby="wb-grat">
+        <div class="grt__head">
+          <h2 id="wb-grat" class="panel__title wb__ct"><span aria-hidden="true">⭐</span> Motivi per cui essere grato/a</h2>
+          <span class="muted small">gratitudine scritta {{ gratitudeDays }} {{ gratitudeDays === 1 ? 'giorno' : 'giorni' }} su {{ range.length }}</span>
+        </div>
+        <ul v-if="favorites.length" class="grt__list">
+          <li v-for="f in favorites" :key="f.text" class="grt__item">
+            <span class="grt__text">{{ f.text }}</span>
+            <span v-if="f.days" class="grt__n num" :title="`Scritto ${f.days} ${f.days === 1 ? 'giorno' : 'giorni'} nel periodo`">{{ f.days }} gg</span>
+            <button type="button" class="grt__star" :aria-label="`Togli «${f.text}» dai motivi principali`" title="Togli dai motivi principali" @click="days.toggleFavorite(f.text)">
+              <UiIcon name="star" :size="16" />
+            </button>
+          </li>
+        </ul>
+        <p v-else class="muted small">Tocca la stellina accanto a una delle tre cose per cui sei grato/a, nel diario della giornata: i motivi principali si raccolgono qui.</p>
+      </section>
+
       <div class="wb__more">
       <section class="panel">
         <div class="panel__head"><h2 class="panel__title">Costanza</h2><span class="muted small">Passa sopra una casella per i dettagli, clicca per aprire il giorno</span></div>
         <div class="cg" :style="{ '--n': range.length }">
           <template v-for="r in grid" :key="r.id">
             <span class="cg__label small">{{ r.label }}</span>
-            <div class="cg__cells" role="list" :aria-label="`${r.label}: ${r.count} giorni su ${range.length}`">
-              <RouterLink v-for="c in r.cells" :key="c.d" role="listitem" :to="goTo(c.d)" class="cg__cell" :class="{ on: c.on, today: c.d === agenda.today }" :title="c.title" :aria-label="c.title" />
+            <div class="cg__cells" :class="{ 'cg__cells--year': isYear }" :style="cellsStyle" role="list" :aria-label="`${r.label}: ${r.count} giorni su ${range.length}`">
+              <RouterLink v-for="(c, i) in r.cells" :key="c.d" role="listitem" :to="goTo(c.d)" class="cg__cell" :class="{ on: c.on, today: c.d === agenda.today }" :style="cellStyle(i)" :title="c.title" :aria-label="c.title" />
             </div>
             <span class="cg__count small num">{{ r.count }}/{{ range.length }}</span>
           </template>
@@ -230,8 +270,8 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
           <div class="cg cg--stacked" :style="{ '--n': range.length }">
             <template v-for="r in shownRows" :key="r.id">
               <span class="cg__label small">{{ r.label }}</span>
-              <div class="cg__cells" role="list" :aria-label="`${r.label}: ${r.count} giorni su ${range.length}`">
-                <RouterLink v-for="c in r.cells" :key="c.d" role="listitem" :to="goTo(c.d)" class="cg__cell" :class="{ on: c.on, today: c.d === agenda.today }" :title="c.title" :aria-label="c.title" @click="openId = null" />
+              <div class="cg__cells" :class="{ 'cg__cells--year': isYear }" :style="cellsStyle" role="list" :aria-label="`${r.label}: ${r.count} giorni su ${range.length}`">
+                <RouterLink v-for="(c, i) in r.cells" :key="c.d" role="listitem" :to="goTo(c.d)" class="cg__cell" :class="{ on: c.on, today: c.d === agenda.today }" :style="cellStyle(i)" :title="c.title" :aria-label="c.title" @click="openId = null" />
               </div>
               <span class="cg__count small num">{{ r.count }}/{{ range.length }}</span>
             </template>
@@ -337,6 +377,26 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
 .cg__cell.today { outline: 1.5px solid var(--ink); outline-offset: 1px; }
 .cg__cell:hover { border-color: var(--ink); }
 .cg__count { color: var(--text-muted); text-align: right; }
+/* Anno: una colonna per settimana, sette righe (lunedì in alto). */
+.cg__cells--year { grid-template-columns: repeat(var(--w), minmax(0, 1fr)); grid-template-rows: repeat(7, auto); grid-auto-flow: column; gap: 1px; }
+.cg__cells--year .cg__cell { max-height: none; border-radius: 2px; border-width: 0; }
+.cg__cells--year .cg__cell.today { outline-offset: 0; }
+
+/* Motivi di gratitudine principali */
+.grt { display: flex; flex-direction: column; gap: 10px; }
+.grt__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.grt__head .wb__ct { margin-bottom: 0; }
+.grt__list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.grt__item {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 4px 4px 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--series-6) 16%, var(--surface)); font-size: 0.88rem;
+}
+.grt__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grt__n { font-size: 0.74rem; color: var(--text-secondary); white-space: nowrap; }
+.grt__star { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--series-6); cursor: pointer; }
+.grt__star :deep(svg) { fill: currentColor; }
+.grt__star:hover { background: var(--surface); }
+.grt__star:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .wb__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .wb__three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }

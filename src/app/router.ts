@@ -21,6 +21,8 @@ export const router = createRouter({
     // Dopo uno swipe tra pagine la posizione la sistema il gesto (shell/usePageSwipe.ts).
     if (takeSwipeScroll()) return false
     if (saved) return saved
+    // Un'àncora (es. /#benessere): si scende alla sezione.
+    if (to.hash) return { el: to.hash, top: 16 }
     // Cambia solo un parametro della stessa pagina (il giorno mostrato, il periodo dei task): si resta dove si è,
     // così sfogliando i giorni a metà del diario non si torna in cima.
     if (to.path === from.path) return false

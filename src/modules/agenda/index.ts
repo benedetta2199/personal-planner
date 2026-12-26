@@ -14,7 +14,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'task', redirect: (to) => ({ name: 'agenda-tasks', query: { ...to.query, tipo: 'task' } }) },
       { path: 'eventi', redirect: { name: 'agenda-tasks', query: { tipo: 'eventi', period: 'month' } } },
       { path: 'diario', name: 'agenda-journal', component: () => import('./views/JournalView.vue'), meta: { title: 'Diario' } },
-      { path: 'benessere', name: 'agenda-wellbeing', component: () => import('./views/WellbeingView.vue'), meta: { title: 'Benessere' } },
+      // Il riepilogo del benessere ora è nella Home.
+      { path: 'benessere', name: 'agenda-wellbeing', redirect: { name: 'home', hash: '#benessere' } },
       { path: 'traguardi', name: 'agenda-rewards', component: () => import('./views/RewardsView.vue'), meta: { title: 'Traguardi' } },
       { path: 'scadenze', name: 'agenda-commitments', component: () => import('./views/CommitmentsView.vue'), meta: { title: 'Gestisci gli impegni' } },
       { path: 'obiettivi', name: 'goals', component: () => import('@/modules/goals/GoalsView.vue'), props: { embedded: true }, meta: { title: 'Obiettivi' } },

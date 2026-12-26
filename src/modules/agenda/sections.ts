@@ -15,7 +15,7 @@ export interface AgendaTab extends AgendaPage {
  * - «Oggi»: cosa faccio oggi (impegni, abitudini, check-in, diario);
  * - «Pianifica»: cosa arriva (Calendario; Lista per periodo, con task ed eventi insieme; Gestisci, l'elenco completo
  *   con modelli, pause ed esportazione, all'indirizzo /agenda/scadenze);
- * - «Benessere»: come sto andando (Andamento, Diario);
+ * - «Diario»: le pagine scritte (il riepilogo del benessere, «come sto andando», è nella Home);
  * - «Crescita»: dove sto andando (Obiettivi, Abitudini, Traguardi).
  */
 export const agendaTabs: AgendaTab[] = [
@@ -30,15 +30,7 @@ export const agendaTabs: AgendaTab[] = [
       { name: 'agenda-commitments', label: 'Gestisci', icon: 'sliders' },
     ],
   },
-  {
-    name: 'agenda-wellbeing',
-    label: 'Benessere',
-    icon: 'trend',
-    pages: [
-      { name: 'agenda-wellbeing', label: 'Andamento', icon: 'trend' },
-      { name: 'agenda-journal', label: 'Diario', icon: 'book' },
-    ],
-  },
+  { name: 'agenda-journal', label: 'Diario', icon: 'book', pages: [{ name: 'agenda-journal', label: 'Diario', icon: 'book' }] },
   {
     name: 'goals',
     label: 'Crescita',

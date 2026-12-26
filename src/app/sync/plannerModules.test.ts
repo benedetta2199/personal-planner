@@ -107,22 +107,24 @@ describe('Giornata', () => {
     care: ['Skincare sera'],
     updatedAt: '2026-12-10T21:00:00.000Z',
   }
-  const s = { version: 1 as const, entries: { '2026-12-10': entry, '2026-12-11': blankEntry('2026-12-11') }, categories: defaultCategories() }
+  const s = { version: 1 as const, entries: { '2026-12-10': entry, '2026-12-11': blankEntry('2026-12-11') }, categories: defaultCategories(), gratitudeFavorites: ['La mia famiglia'] }
 
   it('salva e rilegge senza differenze; le pagine vuote non si salvano', () => {
     const rows = daySync.toRows(s)
     expect(rows.day_entries.map((r) => r.day)).toEqual(['2026-12-10'])
     const back = expectStable(daySync, s)
+    expect(back.gratitudeFavorites).toEqual(['La mia famiglia'])
     expect(back.entries['2026-12-10']).toMatchObject({ mood: 4, text: 'Bella giornata', sleep: { score: 82, bedtime: '23:30', wake: '07:10' }, food: { water: 6, flags: ['veg'], notes: 'Pasta' } })
   })
   it('unione: pagine mancanti o più recenti, categorie nuove', () => {
     const newer = { ...entry, text: 'Versione più recente', updatedAt: '2026-12-11T08:00:00.000Z' }
     const older = { ...blankEntry('2026-12-10'), text: 'Vecchia', updatedAt: '2026-12-01T08:00:00.000Z' }
     const extraCats = { ...defaultCategories(), brain: [...defaultCategories().brain, { name: 'Scacchi', emoji: '♟️' }] }
-    const merged = daySync.merge(s, { version: 1, entries: { '2026-12-10': newer, '2026-12-09': older }, categories: extraCats })
+    const merged = daySync.merge(s, { version: 1, entries: { '2026-12-10': newer, '2026-12-09': older }, categories: extraCats, gratitudeFavorites: ['la mia famiglia', 'Il sole'] })
     expect(merged.entries['2026-12-10'].text).toBe('Versione più recente')
     expect(merged.entries['2026-12-09'].text).toBe('Vecchia')
     expect(merged.categories.brain.some((c) => c.name === 'Scacchi')).toBe(true)
+    expect(merged.gratitudeFavorites).toEqual(['La mia famiglia', 'Il sole'])
     expect(daySync.merge(merged, { ...s, entries: { '2026-12-10': older } }).entries['2026-12-10'].text).toBe('Versione più recente')
   })
 })

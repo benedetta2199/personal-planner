@@ -68,19 +68,18 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
     </ul>
     <CategoryChips section="workouts" placeholder="Es. Tennis, Arrampicata…" @pick="add" @added="add" />
 
-    <div class="dy-field wk__extra">
-      <label class="dy-label" for="day-steps">👣 Passi <em class="wk__opt">(facoltativo)</em></label>
-      <div class="wk__row">
+    <!-- Passi e peso, affiancati -->
+    <div class="wk__extra">
+      <div class="dy-field">
+        <label class="dy-label" for="day-steps">👣 Passi <em class="wk__opt">(facoltativo)</em></label>
         <span class="wk__kg">
           <input id="day-steps" type="text" inputmode="numeric" class="input num" :value="steps === null ? '' : fmtSteps(steps)" placeholder="—" autocomplete="off" @change="setSteps($event.target as HTMLInputElement)" />
           <span aria-hidden="true">passi</span>
         </span>
       </div>
-    </div>
 
-    <div class="dy-field">
-      <label class="dy-label" for="day-weight">⚖️ Peso <em class="wk__opt">(facoltativo)</em></label>
-      <div class="wk__row">
+      <div class="dy-field">
+        <label class="dy-label" for="day-weight">⚖️ Peso <em class="wk__opt">(facoltativo)</em></label>
         <span class="wk__kg">
           <input id="day-weight" type="text" inputmode="decimal" class="input num" :value="weight === null ? '' : String(weight).replace('.', ',')" placeholder="—" autocomplete="off" @change="setWeight(($event.target as HTMLInputElement).value)" />
           <span aria-hidden="true">kg</span>
@@ -93,9 +92,8 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
 </template>
 
 <style scoped>
-.wk__extra { padding-top: 14px; border-top: 1px solid var(--border); }
+.wk__extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); align-items: start; }
 .wk__opt { font-style: normal; color: var(--text-muted); }
-.wk__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.wk__kg { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
-.wk__kg .input { width: 96px; text-align: center; }
+.wk__kg { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); min-width: 0; }
+.wk__kg .input { flex: 1; min-width: 0; max-width: 120px; text-align: center; }
 </style>

@@ -1,4 +1,4 @@
-/** Giornata (diario e benessere) ↔ tabella `day_entries` e categorie in `user_settings`. */
+/** Giornata (diario e benessere) ↔ tabella `day_entries`; categorie e preferiti della gratitudine in `user_settings`. */
 import type { Rows, SyncedModuleDef } from '@/core/db/tableSync'
 import { legacyCopy } from '@/core/db/legacyCopy'
 import { hhmm, int, isObj, str } from '@/core/db/rowHelpers'
@@ -10,21 +10,37 @@ export interface DayData {
   entries: Record<IsoDay, DayEntry>
   /** Categorie (nome + icona) di allenamento, brain, cura di sé e solidarietà. */
   categories: CategoryCatalog
+  /** Motivi di gratitudine preferiti (la stellina nel diario), mostrati nel riepilogo del benessere. */
+  gratitudeFavorites: string[]
 }
 
 const CATEGORIES_KEY = 'journal.categories'
+/** I preferiti della gratitudine stanno nella stessa riga delle categorie, sotto questa chiave. */
+const FAVORITES_FIELD = 'gratitudeFavorites'
 
-export const emptyDays = (): DayData => ({ version: 1, entries: {}, categories: defaultCategories() })
+/** Elenco di preferiti valido: testi non vuoti, senza doppioni (maiuscole/minuscole ignorate). */
+export function normalizeFavorites(raw: unknown): string[] {
+  const out: string[] = []
+  if (!Array.isArray(raw)) return out
+  for (const v of raw) {
+    const t = str(v).trim().slice(0, 200)
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t)
+  }
+  return out
+}
+const savedFavorites = (raw: unknown) => normalizeFavorites(isObj(raw) ? raw[FAVORITES_FIELD] : null)
+
+export const emptyDays = (): DayData => ({ version: 1, entries: {}, categories: defaultCategories(), gratitudeFavorites: [] })
 
 /** Pagine complete (anche quelle del vecchio Diario, senza i campi del benessere) e catalogo delle categorie. */
-export function normalizeDayData(raw: { entries?: unknown; categories?: unknown }): DayData {
+export function normalizeDayData(raw: { entries?: unknown; categories?: unknown; gratitudeFavorites?: unknown }): DayData {
   const entries: Record<IsoDay, DayEntry> = {}
   if (raw.entries && typeof raw.entries === 'object') {
     for (const [date, e] of Object.entries(raw.entries as Record<string, unknown>)) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(date) && e && typeof e === 'object') entries[date] = normalizeEntry({ ...(e as object), date })
     }
   }
-  return { version: 1, entries, categories: normalizeCatalog(raw.categories, Object.values(entries)) }
+  return { version: 1, entries, categories: normalizeCatalog(raw.categories, Object.values(entries)), gratitudeFavorites: normalizeFavorites(raw.gratitudeFavorites) }
 }
 
 const normalizeDays = (raw: unknown): DayData | null => (isObj(raw) && isObj(raw.entries) ? normalizeDayData(raw) : null)
@@ -54,7 +70,7 @@ export function daysToRows(s: DayData): Rows {
         weight_kg: normalizeWeight(e.weight),
         steps: normalizeSteps(e.steps),
       })),
-    user_settings: [{ key: CATEGORIES_KEY, value: s.categories }],
+    user_settings: [{ key: CATEGORIES_KEY, value: { ...s.categories, [FAVORITES_FIELD]: s.gratitudeFavorites } }],
   }
 }
 
@@ -80,11 +96,11 @@ export function daysFromRows(rows: Rows): DayData {
     } as unknown as Partial<DayEntry> & { date: IsoDay })
   }
   const saved = (rows.user_settings ?? []).find((r) => r.key === CATEGORIES_KEY)?.value
-  return { version: 1, entries, categories: normalizeCatalog(saved, Object.values(entries)) }
+  return { version: 1, entries, categories: normalizeCatalog(saved, Object.values(entries)), gratitudeFavorites: savedFavorites(saved) }
 }
 
 /**
- * Aggiunge le pagine che mancano (o più recenti, a parità di giorno) e le categorie nuove,
+ * Aggiunge le pagine che mancano (o più recenti, a parità di giorno), le categorie e i preferiti nuovi,
  * senza togliere niente.
  */
 export function mergeDays(base: DayData, extra: DayData): DayData {
@@ -99,7 +115,7 @@ export function mergeDays(base: DayData, extra: DayData): DayData {
     for (const c of extra.categories[s]) if (!findCategory(list, c.name)) list.push(c)
     categories[s] = list
   }
-  return { version: 1, entries, categories }
+  return { version: 1, entries, categories, gratitudeFavorites: normalizeFavorites([...(base.gratitudeFavorites ?? []), ...(extra.gratitudeFavorites ?? [])]) }
 }
 
 export const daySync: SyncedModuleDef<DayData> = {

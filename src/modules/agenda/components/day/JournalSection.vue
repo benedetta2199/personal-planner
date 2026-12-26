@@ -5,9 +5,11 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import { daysBetween, isoWeekday } from '@/core/utils/dates'
 import DaySection from './DaySection.vue'
 import { MOODS, type DayEntry } from '../../domain/daylog'
+import { useDayStore } from '../../store/dayStore'
 
 const entry = defineModel<DayEntry>({ required: true })
 const props = defineProps<{ allTags: string[] }>()
+const store = useDayStore()
 
 /** Spunti di scrittura: uno diverso ogni giorno. */
 const PROMPTS = [
@@ -97,7 +99,21 @@ defineExpose({ focusText })
 
     <fieldset class="grat">
       <legend>Tre cose per cui sono grato/a</legend>
-      <input v-for="i in 3" :key="i" v-model="entry.gratitude[i - 1]" class="input" :placeholder="`${i}.`" :aria-label="`Gratitudine ${i}`" maxlength="200" />
+      <div v-for="i in 3" :key="i" class="grat__row">
+        <input v-model="entry.gratitude[i - 1]" class="input" :placeholder="`${i}.`" :aria-label="`Gratitudine ${i}`" maxlength="200" />
+        <button
+          type="button"
+          class="grat__star"
+          :class="{ on: store.isFavorite(entry.gratitude[i - 1] ?? '') }"
+          :disabled="!(entry.gratitude[i - 1] ?? '').trim()"
+          :aria-pressed="store.isFavorite(entry.gratitude[i - 1] ?? '')"
+          :aria-label="store.isFavorite(entry.gratitude[i - 1] ?? '') ? `Togli «${entry.gratitude[i - 1]}» dai motivi principali` : `Aggiungi la gratitudine ${i} ai motivi principali`"
+          :title="store.isFavorite(entry.gratitude[i - 1] ?? '') ? 'Tra i motivi principali: tocca per toglierlo' : 'Aggiungi ai motivi principali (li trovi nel Benessere)'"
+          @click="store.toggleFavorite(entry.gratitude[i - 1] ?? '')"
+        >
+          <UiIcon name="star" :size="18" />
+        </button>
+      </div>
     </fieldset>
 
     <div class="tags">
@@ -124,6 +140,18 @@ defineExpose({ focusText })
 .jn__text { width: 100%; min-height: 200px; line-height: 1.6; font-size: 0.98rem; padding: 12px; height: auto; }
 .grat { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .grat legend { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 6px; padding: 0; }
+.grat__row { display: flex; align-items: center; gap: 4px; }
+.grat__row .input { flex: 1; min-width: 0; }
+.grat__star {
+  flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; cursor: pointer;
+  color: var(--text-muted); -webkit-tap-highlight-color: transparent; transition: color 0.15s, transform 0.15s var(--ease-out);
+}
+.grat__star:hover:not(:disabled) { color: var(--series-6); background: var(--surface-2); }
+.grat__star:active:not(:disabled) { transform: scale(0.88); }
+.grat__star:disabled { opacity: 0.35; cursor: default; }
+.grat__star:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.grat__star.on { color: var(--series-6); }
+.grat__star.on :deep(svg) { fill: currentColor; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tags__input { flex: 1; min-width: 160px; height: 34px; }
 .tags__sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }

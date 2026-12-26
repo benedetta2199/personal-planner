@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Home: prima la giornata di oggi (cose da fare e abitudini da spuntare qui, check-in e missioni),
- * poi i prossimi giorni, la settimana, gli obiettivi e le finanze.
+ * poi i prossimi giorni, la settimana, gli obiettivi e le finanze; in fondo il riepilogo del benessere (#benessere).
  */
 import { computed, onMounted } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
@@ -22,6 +22,7 @@ import { categoryOf } from '@/modules/agenda/domain/catalog'
 import { isEvent, type Occurrence } from '@/modules/agenda/domain/recurrence'
 import { ACTIVE_DAY_XP, XP } from '@/modules/agenda/domain/gamification'
 import GameCelebration from '@/modules/agenda/components/game/GameCelebration.vue'
+import WellbeingOverview from '@/modules/agenda/components/WellbeingOverview.vue'
 import { useGoalsStore } from '@/modules/goals/store'
 import { areaOf, nextMilestone } from '@/modules/goals/domain'
 import { useAutoGoals } from '@/modules/goals/useAutoGoals'
@@ -520,7 +521,7 @@ const financeLinks: QuickLink[] = [
         <header class="tile__head">
           <span class="tile__icon" aria-hidden="true"><UiIcon name="sun" /></span>
           <h2 id="h-week">La tua settimana</h2>
-          <RouterLink :to="{ name: 'agenda-wellbeing' }" class="tile__open" aria-label="Apri l'andamento del benessere"><UiIcon name="arrowUpRight" :size="18" /></RouterLink>
+          <RouterLink :to="{ name: 'home', hash: '#benessere' }" class="tile__open" aria-label="Vai al riepilogo del benessere"><UiIcon name="arrowDown" :size="18" /></RouterLink>
         </header>
         <UiSkeleton v-if="waiting.journal" variant="lines" :count="5" label="Caricamento del benessere…" />
         <div v-else class="wk">
@@ -713,6 +714,18 @@ const financeLinks: QuickLink[] = [
         </nav>
       </section>
     </div>
+
+    <!-- Benessere: medie, costanza, sonno, peso e motivi di gratitudine, per periodo -->
+    <section id="benessere" class="wbh" aria-labelledby="h-wb">
+      <header class="wbh__head">
+        <span class="wbh__icon" aria-hidden="true"><UiIcon name="trend" /></span>
+        <h2 id="h-wb">Benessere</h2>
+        <RouterLink :to="{ name: 'agenda-journal' }" class="wbh__link"><UiIcon name="book" :size="15" />Diario</RouterLink>
+      </header>
+      <UiSkeleton v-if="waiting.journal" variant="page" label="Caricamento del benessere…" />
+      <WellbeingOverview v-else />
+    </section>
+
     <!-- Una spunta dalla Home può far salire di livello: si festeggia qui, non alla prossima apertura dell'agenda. -->
     <GameCelebration />
   </div>
@@ -1077,6 +1090,14 @@ const financeLinks: QuickLink[] = [
 @container (max-width: 420px) {
   .fin__io dd { font-size: 1rem; }
 }
+
+/* ---- Benessere ---- */
+.wbh { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-2); scroll-margin-top: 16px; }
+.wbh__head { display: flex; align-items: center; gap: var(--space-3); }
+.wbh__head h2 { flex: 1; font-size: 1.25rem; }
+.wbh__icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; flex: none; background: color-mix(in srgb, var(--series-1) 13%, var(--surface)); color: var(--series-1); }
+.wbh__link { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--surface); color: var(--text-secondary); font-size: 0.85rem; font-weight: 500; }
+.wbh__link:hover { color: var(--text-primary); text-decoration: none; }
 
 /* ---- Responsive ---- */
 @media (max-width: 1200px) {
