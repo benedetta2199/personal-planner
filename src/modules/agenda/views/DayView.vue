@@ -145,7 +145,10 @@ useOpenFromQuery(() => void writeJournal())
   <div ref="rootEl" class="dv">
     <UiAlert v-if="days.saveFailed" tone="critical" title="Salvataggio non riuscito">Il browser non permette di salvare i dati: le ultime modifiche andranno perse alla chiusura.</UiAlert>
 
-    <Teleport v-if="phone" to=".ph__actions">
+    <!-- Telefono: il pulsante degli impegni va nell'intestazione dell'agenda, accanto al titolo. `defer`: l'intestazione
+         è del layout, che entra nella pagina solo dopo questa vista; senza, il Teleport non la trova e ogni aggiornamento
+         della vista si rompe (anche il cambio di giorno). -->
+    <Teleport v-if="phone" defer to=".ph__actions">
       <button
         type="button"
         class="dv__agenda"
