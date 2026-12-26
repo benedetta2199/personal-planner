@@ -8,7 +8,7 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
-import { addDaysTo, daysBetween, fmtFullDate, fmtShortDay, relativeDays, todayDay } from '@/core/utils/dates'
+import { addDaysTo, daysBetween, fmtDayMonth, fmtFullDate, fmtShortDay, relativeDays, todayDay } from '@/core/utils/dates'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
 import GoalDialog from './GoalDialog.vue'
 import SuggestionsPanel from './SuggestionsPanel.vue'
@@ -16,6 +16,7 @@ import { areaOf, linkLabel, nextMilestone, safeUrl, type Goal, type GoalStatus }
 import { useGoalsStore } from './store'
 import { useAutoGoals } from './useAutoGoals'
 import { isSpendingRule, type AutoRule, type MonthCheck, type MonthStatus, type RuleEvaluation } from './autoRules'
+import { METRICS } from './wellbeing'
 
 const store = useGoalsStore()
 const auto = useAutoGoals()
@@ -73,8 +74,11 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 
 // ---- Obiettivi automatici ---------------------------------------------------------------
 const STATUS_LABEL: Record<MonthStatus, string> = { met: 'Rispettato', missed: 'Non rispettato', 'on-track': 'In linea', 'at-risk': 'A rischio', 'no-data': 'Nessun dato' }
-const monthShort = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'short' }).replace('.', '')
-const monthLong = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })
+/** Periodi: mese («AAAA-MM», finanze) o settimana dal lunedì («AAAA-MM-GG», benessere). */
+const isWeek = (p: string) => p.length === 10
+const monthShort = (p: string) =>
+  isWeek(p) ? fmtDayMonth(p).replace('.', '') : new Date(`${p}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'short' }).replace('.', '')
+const monthLong = (p: string) => (isWeek(p) ? `Settimana dal ${fmtDayMonth(p)}` : new Date(`${p}-15T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }))
 const fmt = (g: Goal, v: number) => auto.format(g.auto!, v)
 /** Riga del mese in corso: quanto speso/risparmiato rispetto alla soglia. */
 function currentText(g: Goal, c: MonthCheck): string {
@@ -89,6 +93,7 @@ function currentText(g: Goal, c: MonthCheck): string {
     case 'save-rate': return `Tasso di risparmio previsto a fine mese ≈ ${v} · obiettivo ${t}`
     case 'liquidity-target': return `Liquidità ${v} su ${t}`
     case 'category-count': return `${v} su ${Math.round(c.target)} al massimo`
+    case 'habit': return `Questa settimana: ${v} su ${Math.round(c.target)} con ${METRICS[r.metric].fmt(r.min)}`
     default: return `Speso ${v} su ${t}`
   }
 }
@@ -103,6 +108,12 @@ function paceText(g: Goal, c: MonthCheck): string | null {
     if (c.weekly !== null) parts.push(`margine: ${fmt(g, c.weekly)} a settimana`)
     return parts.length ? parts.join(' · ') : null
   }
+  if (r.kind === 'habit') {
+    if (c.value >= c.target) return 'Obiettivo della settimana raggiunto: i giorni in più consolidano l\'abitudine.'
+    const need = c.target - c.value
+    if (c.status === 'missed') return 'Questa settimana non si arriva più alla soglia: ogni giorno fatto conta comunque per l\'abitudine.'
+    return `Mancano ${need} ${need === 1 ? 'giorno' : 'giorni'}, ne restano ${c.remaining ?? 0} (oggi compreso, se non ancora fatto).`
+  }
   if (r.kind === 'save-min' || r.kind === 'save-more') return c.projected !== null ? `a fine mese ≈ ${fmt(g, c.projected)}, con le entrate e le spese fisse attese` : null
   if (r.kind === 'liquidity-target' && g.targetDate && c.value < c.target) {
     const left = Math.max(1, (Number(g.targetDate.slice(0, 4)) - Number(today.slice(0, 4))) * 12 + Number(g.targetDate.slice(5, 7)) - Number(today.slice(5, 7)))
@@ -114,11 +125,16 @@ function paceText(g: Goal, c: MonthCheck): string | null {
 const usage = (c: MonthCheck) => (c.target && c.target > 0 ? Math.min(1, Math.max(0, c.value / c.target)) : c.value > 0 ? 1 : 0)
 const historyTitle = (g: Goal, h: MonthCheck) => {
   if (h.status === 'no-data') return `${monthLong(h.month)} · ${STATUS_LABEL[h.status]}`
-  const what = isSpendingRule(g.auto!) ? 'speso' : g.auto!.kind === 'liquidity-target' ? 'liquidità' : g.auto!.kind === 'save-rate' ? 'tasso' : 'risparmiato'
+  const what = isSpendingRule(g.auto!) ? 'speso' : g.auto!.kind === 'liquidity-target' ? 'liquidità' : g.auto!.kind === 'save-rate' ? 'tasso' : g.auto!.kind === 'habit' ? 'fatto' : 'risparmiato'
   return `${monthLong(h.month)} · ${STATUS_LABEL[h.status]} · ${what} ${fmt(g, h.value)}${h.target !== null ? ` (soglia ${fmt(g, h.target)})` : ''}`
 }
-const summaryText = (e: RuleEvaluation) =>
-  e.evaluated ? `Rispettato ${e.met} ${e.met === 1 ? 'mese' : 'mesi'} su ${e.evaluated}${e.streak > 1 ? ` · ${e.streak} di fila` : ''}` : 'Ancora nessun mese chiuso da valutare'
+const summaryText = (e: RuleEvaluation) => {
+  const week = isWeek(e.current.month)
+  const unit = (n: number) => (week ? (n === 1 ? 'settimana' : 'settimane') : n === 1 ? 'mese' : 'mesi')
+  return e.evaluated
+    ? `Rispettato ${e.met} ${e.met === 1 ? (week ? 'settimana' : 'mese') : unit(e.met)} su ${e.evaluated}${e.streak > 1 ? ` · ${e.streak} di fila` : ''}`
+    : week ? 'Ancora nessuna settimana chiusa da valutare' : 'Ancora nessun mese chiuso da valutare'
+}
 </script>
 
 <template>
@@ -175,10 +191,10 @@ const summaryText = (e: RuleEvaluation) =>
         </div>
         <div v-if="g.auto && auto.evaluationOf(g)" class="auto">
           <template v-for="e in [auto.evaluationOf(g)!]" :key="e.current.month">
-            <p v-if="auto.loading.value" class="muted small">Caricamento dei movimenti…</p>
+            <p v-if="auto.loadingOf(g)" class="muted small">{{ g.auto.kind === 'habit' ? 'Caricamento delle pagine del giorno…' : 'Caricamento dei movimenti…' }}</p>
             <template v-else>
               <div class="auto__now">
-                <span class="auto__month small">{{ monthLong(e.current.month) }}</span>
+                <span class="auto__month small">{{ isWeek(e.current.month) ? 'Questa settimana' : monthLong(e.current.month) }}</span>
                 <span v-if="g.auto.graduated" class="auto__badge small is-graduated" title="Abitudine consolidata: avviso solo se sforato">Consolidato</span>
                 <span class="auto__badge small" :class="`is-${e.current.status}`">{{ STATUS_LABEL[e.current.status] }}</span>
               </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Obiettivi proposti dai movimenti delle Finanze e revisioni di fine mese.
+ * Obiettivi proposti dai movimenti delle Finanze e dalle pagine del giorno, con le revisioni a periodo chiuso.
  * Ogni proposta si attiva con un tocco, si modifica prima di attivarla o si mette in pausa per 3 mesi.
  */
 import { computed } from 'vue'
@@ -24,6 +24,7 @@ const KIND_LABEL: Partial<Record<AutoRule['kind'], string>> = {
   'category-cap': 'Limite di categoria',
   'category-count': 'Abitudine',
   'liquidity-target': 'Traguardo',
+  habit: 'Benessere',
 }
 const goalTitle = (id: string) => store.byId(id)?.title ?? ''
 const fmt = (r: Review) => {
@@ -41,8 +42,9 @@ function snooze(s: Suggestion) {
   toast({ message: 'Suggerimento in pausa per 3 mesi', icon: 'clock' })
 }
 function apply(r: Review) {
+  const weekly = store.byId(r.goalId)?.auto?.kind === 'habit'
   auto.applyReview(r)
-  toast({ message: r.action === 'graduate' ? 'Obiettivo consolidato: resta come budget silenzioso' : 'Nuova soglia in vigore da questo mese', icon: 'check' })
+  toast({ message: r.action === 'graduate' ? 'Obiettivo consolidato: resta attivo in silenzio' : `Nuova soglia in vigore da ${weekly ? 'questa settimana' : 'questo mese'}`, icon: 'check' })
 }
 </script>
 
@@ -50,13 +52,13 @@ function apply(r: Review) {
   <section v-if="visible" class="sp" aria-labelledby="sp-title">
     <header class="sp__head">
       <UiIcon name="trend" :size="18" />
-      <h2 id="sp-title">Dai tuoi movimenti</h2>
-      <span class="muted small">Proposte calcolate sugli ultimi 6 mesi: al massimo 3 obiettivi attivi alla volta.</span>
+      <h2 id="sp-title">Dai tuoi dati</h2>
+      <span class="muted small">Finanze: ultimi 6 mesi, al massimo 3 obiettivi attivi. Benessere: ultime 4 settimane, al massimo 3.</span>
     </header>
 
     <ul v-if="result.reviews.length" class="sp__list" aria-label="Revisioni di fine mese">
       <li v-for="r in result.reviews" :key="r.id" class="sp__card sp__card--review">
-        <div class="sp__meta small">Revisione di fine mese · {{ REVIEW_LABEL[r.action] }}</div>
+        <div class="sp__meta small">{{ store.byId(r.goalId)?.auto?.kind === 'habit' ? 'Revisione della settimana' : 'Revisione di fine mese' }} · {{ REVIEW_LABEL[r.action] }}</div>
         <h3>{{ goalTitle(r.goalId) }}</h3>
         <p v-if="r.action !== 'graduate'" class="sp__change num">{{ fmt(r)(r.from) }} <UiIcon name="arrowRight" :size="14" /> <strong>{{ fmt(r)(r.to) }}</strong></p>
         <p class="small sp__why">{{ r.reason }}</p>

@@ -30,7 +30,7 @@ import { isDueOn } from '@/modules/habits/domain'
 import { useDayStore } from '@/modules/agenda/store/dayStore'
 import { useGameStore } from '@/modules/agenda/store/gameStore'
 import { MOODS, SECTIONS, filledSections, fmtDuration, fmtWeight, sleepMinutes, summarize, type DayEntry } from '@/modules/agenda/domain/daylog'
-import type { MonthStatus } from '@/modules/goals/autoRules'
+import type { MonthStatus, RuleEvaluation } from '@/modules/goals/autoRules'
 
 const finance = useFinanceStore()
 const agenda = useAgendaStore()
@@ -235,6 +235,13 @@ const AUTO_STATUS: Record<MonthStatus, { label: string; tone: string }> = {
   'on-track': { label: 'In linea questo mese', tone: 'pos' },
   'at-risk': { label: 'A rischio questo mese', tone: 'warn' },
   'no-data': { label: 'Nessun dato questo mese', tone: '' },
+}
+/** Obiettivi di benessere: valutati per settimana (periodo «AAAA-MM-GG»). */
+const WEEK_STATUS: Record<MonthStatus, string> = { met: 'Rispettato', missed: 'Fuori portata questa settimana', 'on-track': 'In linea questa settimana', 'at-risk': 'A rischio questa settimana', 'no-data': 'Nessun dato questa settimana' }
+const autoLine = (e: RuleEvaluation) => {
+  const week = e.current.month.length === 10
+  const status = week ? WEEK_STATUS[e.current.status] : AUTO_STATUS[e.current.status].label
+  return `${status} · rispettato ${e.met}/${e.evaluated} ${week ? 'settimane' : 'mesi'}`
 }
 
 // ---- Finanze ----------------------------------------------------------------------
@@ -576,7 +583,7 @@ const financeLinks: QuickLink[] = [
                   <span :style="{ width: `${g.progress * 100}%`, background: `var(${g.area.color})` }" />
                 </div>
                 <span v-if="g.auto" class="goal__auto" :class="AUTO_STATUS[g.auto.current.status].tone">
-                  <i aria-hidden="true" />{{ AUTO_STATUS[g.auto.current.status].label }} · rispettato {{ g.auto.met }}/{{ g.auto.evaluated }} mesi
+                  <i aria-hidden="true" />{{ autoLine(g.auto) }}
                 </span>
                 <span v-else-if="g.next" class="goal__next">{{ g.next.title }}<template v-if="g.next.due"> · {{ fmtShortDay(g.next.due) }}</template></span>
               </div>

@@ -53,6 +53,8 @@ export interface Review {
   /** Nuova soglia (uguale a `from` per «graduate»). */
   to: number
   reason: string
+  /** Ultimo periodo in cui «Mantieni» la nasconde (default: il mese in corso). */
+  until?: string
 }
 
 export interface SuggestionResult {
@@ -218,7 +220,8 @@ export function suggestGoals(input: SuggestInput): SuggestionResult {
   const byKey = new Map(profs.map((p) => [p.key, p]))
 
   const active = goals.filter((g) => g.status === 'active' && g.auto)
-  const counted = active.filter((g) => g.auto!.kind !== 'liquidity-target' && !g.auto!.graduated)
+  // Il fondo di emergenza, gli obiettivi consolidati e quelli di benessere non occupano posti tra quelli finanziari.
+  const counted = active.filter((g) => g.auto!.kind !== 'liquidity-target' && g.auto!.kind !== 'habit' && !g.auto!.graduated)
   const coveredCats = new Set(active.map((g) => ruleCategory(g.auto!)).filter((c): c is string => !!c).map(catKey))
   const hasSaving = active.some((g) => isSavingRule(g.auto!) || g.auto!.kind === 'spending-cap')
   const hasCount = active.some((g) => g.auto!.kind === 'category-count')

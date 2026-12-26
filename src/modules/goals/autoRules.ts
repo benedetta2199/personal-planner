@@ -10,6 +10,7 @@
  *  - liquidity-target → traguardo: arrivare a X di liquidità (fondo di emergenza)
  *  - category-less    → spendere in una categoria meno del mese precedente (non più proposta)
  *  - save-more        → risparmiare più del mese precedente (non più proposta)
+ *  - habit            → benessere: almeno `min` (acqua, passi, sonno…) in `amount` giorni a settimana (vedi wellbeing.ts)
  *
  * `amount` è in centesimi della valuta base, tranne save-rate (punti percentuali) e category-count (numero di acquisti).
  * Ogni regola conserva le soglie dei mesi passati (`revisions`): cambiare l'importo non riscrive lo storico.
@@ -17,10 +18,12 @@
 import { computeBalanceSeries, computeFlowSummary, monthEnd, monthOf, monthRange, toBase, type MonthKey } from '../finance/domain/calculations.js'
 import { daysInMonth, shiftMonth } from '../finance/domain/periods.js'
 import type { Cents, FinanceDataset, IsoDate, Operation } from '../finance/domain/types.js'
+// Import reciproco con wellbeing.ts: si usano a vicenda solo dentro le funzioni.
+import { METRICS, type WellMetric } from './wellbeing.js'
 import { catKey, detectRecurring, detectRecurringIncome, isConsumption, isIncome, median, recurringKey } from './insights.js'
 
 export interface RuleRevision {
-  /** Primo mese in cui vale la soglia. */
+  /** Primo mese («AAAA-MM») o, per il benessere, prima settimana («AAAA-MM-GG», lunedì) in cui vale la soglia. */
   from: MonthKey
   amount: number
 }
@@ -45,10 +48,11 @@ export type AutoRule = (
   | { kind: 'liquidity-target'; amount: Cents }
   | { kind: 'category-less'; category: string }
   | { kind: 'save-more' }
+  | { kind: 'habit'; metric: WellMetric; min: number; amount: number }
 ) & RuleMeta
 
 export type AutoRuleKind = AutoRule['kind']
-export type RuleUnit = 'money' | 'percent' | 'count'
+export type RuleUnit = 'money' | 'percent' | 'count' | 'days'
 
 export interface AutoRuleMeta {
   kind: AutoRuleKind
@@ -71,6 +75,7 @@ export const AUTO_RULES: AutoRuleMeta[] = [
   { kind: 'liquidity-target', label: 'Fondo di emergenza: arrivare a una liquidità', needsCategory: false, needsAmount: true, unit: 'money', atLeast: true },
   { kind: 'category-less', label: 'Spendere in una categoria meno del mese prima', needsCategory: true, needsAmount: false, unit: 'money', atLeast: false, legacy: true },
   { kind: 'save-more', label: 'Risparmiare più del mese prima', needsCategory: false, needsAmount: false, unit: 'money', atLeast: true, legacy: true },
+  { kind: 'habit', label: 'Abitudine di benessere (giorni a settimana)', needsCategory: false, needsAmount: true, unit: 'days', atLeast: true },
 ]
 export const ruleMeta = (kind: AutoRuleKind) => AUTO_RULES.find((r) => r.kind === kind)
 
@@ -80,7 +85,7 @@ export const isSavingRule = (r: AutoRule) => r.kind === 'save-min' || r.kind ===
 export const ruleCategory = (r: AutoRule): string | null => ('category' in r ? r.category : null)
 export const ruleAmount = (r: AutoRule): number | null => ('amount' in r ? r.amount : null)
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/
 
 function normalizeMeta(r: Record<string, unknown>): RuleMeta {
   const out: RuleMeta = {}
@@ -88,7 +93,7 @@ function normalizeMeta(r: Record<string, unknown>): RuleMeta {
   if (typeof r.baseline === 'number' && Number.isFinite(r.baseline) && r.baseline >= 0) out.baseline = Math.round(r.baseline)
   if (Array.isArray(r.revisions)) {
     const revs = r.revisions
-      .filter((x): x is { from: string; amount: number } => !!x && typeof x === 'object' && MONTH_RE.test(String((x as RuleRevision).from)) && Number.isFinite((x as RuleRevision).amount) && (x as RuleRevision).amount >= 0)
+      .filter((x): x is { from: string; amount: number } => !!x && typeof x === 'object' && PERIOD_RE.test(String((x as RuleRevision).from)) && Number.isFinite((x as RuleRevision).amount) && (x as RuleRevision).amount >= 0)
       .map((x) => ({ from: x.from, amount: Math.round(x.amount) }))
       .sort((a, b) => a.from.localeCompare(b.from))
     if (revs.length) out.revisions = revs
@@ -115,6 +120,11 @@ export function normalizeRule(raw: unknown): AutoRule | null {
     case 'liquidity-target': return amount ? { kind: 'liquidity-target', amount, ...meta } : null
     case 'category-less': return category ? { kind: 'category-less', category, ...meta } : null
     case 'save-more': return { kind: 'save-more', ...meta }
+    case 'habit': {
+      const min = typeof r.min === 'number' && Number.isFinite(r.min) && r.min > 0 ? Math.round(r.min) : null
+      const metric = typeof r.metric === 'string' && r.metric in METRICS ? (r.metric as WellMetric) : null
+      return metric && min && amount && amount <= 7 ? { kind: 'habit', metric, min, amount, ...meta } : null
+    }
     default: return null
   }
 }
@@ -126,7 +136,8 @@ export function normalizeRule(raw: unknown): AutoRule | null {
  */
 export function reviseRule(old: AutoRule | null | undefined, next: AutoRule, month: MonthKey, since: MonthKey): AutoRule {
   const { revisions: _r, origin: _o, baseline: _b, graduated: _g, ...plain } = next
-  if (!old || old.kind !== next.kind || catKey(ruleCategory(old) ?? '') !== catKey(ruleCategory(next) ?? '')) return { ...next }
+  const sameMeasure = old?.kind === 'habit' && next.kind === 'habit' ? old.metric === next.metric && old.min === next.min : true
+  if (!old || old.kind !== next.kind || !sameMeasure || catKey(ruleCategory(old) ?? '') !== catKey(ruleCategory(next) ?? '')) return { ...next }
   const meta: RuleMeta = { ...(old.origin ? { origin: old.origin } : {}), ...(old.baseline !== undefined ? { baseline: old.baseline } : {}), ...(next.graduated ?? old.graduated ? { graduated: true } : {}) }
   const oldAmount = ruleAmount(old)
   const newAmount = ruleAmount(next)
@@ -157,6 +168,7 @@ export function ruleTitle(rule: AutoRule, money: (c: Cents) => string): string {
     case 'liquidity-target': return `Fondo di emergenza: ${money(rule.amount)} di liquidità`
     case 'category-less': return `Ogni mese meno spese in ${rule.category}`
     case 'save-more': return 'Risparmiare più del mese precedente'
+    case 'habit': return METRICS[rule.metric].title(rule.min, rule.amount)
   }
 }
 
@@ -165,6 +177,7 @@ export function formatRuleValue(rule: AutoRule, value: number, money: (c: Cents)
   const unit = ruleMeta(rule.kind)?.unit ?? 'money'
   if (unit === 'percent') return `${Math.round(value / 100)}%`
   if (unit === 'count') return `${Math.round(value)} ${Math.round(value) === 1 ? 'acquisto' : 'acquisti'}`
+  if (unit === 'days') return `${Math.round(value)} ${Math.round(value) === 1 ? 'giorno' : 'giorni'}`
   return money(value)
 }
 
@@ -321,6 +334,8 @@ export interface MonthCheck {
   projected: number | null
   /** Solo mese in corso, regole sulla spesa: margine per settimana fino a fine mese (0 se già esaurito). */
   weekly: number | null
+  /** Solo settimana in corso (benessere): giorni ancora utili, oggi compreso se non ancora fatto. */
+  remaining?: number
 }
 
 export interface RuleEvaluation {
@@ -348,6 +363,7 @@ function measure(rule: AutoRule, s: MonthStats | undefined): number | null {
     case 'save-more': return s.savings
     case 'save-rate': return s.income > 0 ? Math.round((s.savings / s.income) * 10000) : null
     case 'liquidity-target': return s.liquidity
+    case 'habit': return null
   }
 }
 
@@ -371,6 +387,7 @@ function satisfies(rule: AutoRule, value: number, target: number): boolean {
     case 'save-rate':
     case 'liquidity-target': return value >= target
     case 'save-more': return value > target
+    case 'habit': return value >= target
   }
 }
 

@@ -11,6 +11,7 @@ import { GOAL_AREAS, safeUrl, type Goal } from './domain'
 import { useGoalsStore } from './store'
 import { AUTO_RULES, normalizeRule, reviseRule, ruleCategory, ruleMeta, ruleTitle, type AutoRule, type AutoRuleKind } from './autoRules'
 import { catKey } from './insights'
+import { METRICS, WELL_METRICS, type WellMetric } from './wellbeing'
 import { useAutoGoals } from './useAutoGoals'
 
 /** `draft`: regola proposta da un suggerimento, da rivedere prima di creare l'obiettivo. */
@@ -22,10 +23,19 @@ const auto = useAutoGoals()
 type GoalMode = 'manual' | 'auto'
 const MODES: { value: GoalMode; label: string }[] = [
   { value: 'manual', label: 'Con tappe' },
-  { value: 'auto', label: 'Automatico (finanze)' },
+  { value: 'auto', label: 'Automatico' },
 ]
 const mode = ref<GoalMode>('manual')
-const rule = reactive({ kind: 'category-cap' as string, category: '', amount: '' })
+const rule = reactive({ kind: 'category-cap' as string, category: '', amount: '', metric: 'water' as WellMetric, min: '' })
+const metricOptions: ComboOption[] = WELL_METRICS.map((m) => ({ value: m, label: METRICS[m].label, emoji: METRICS[m].emoji }))
+const isHabit = computed(() => rule.kind === 'habit')
+/** Soglia giornaliera: il sonno si scrive in ore («7,5») e si salva in minuti. */
+const minValue = computed(() => {
+  const n = Number(rule.min.replace(/\./g, rule.metric === 'sleep' ? '.' : '').replace(',', '.').trim())
+  if (!rule.min.trim() || !Number.isFinite(n) || n <= 0) return null
+  return rule.metric === 'sleep' ? Math.round(n * 60) : Math.round(n)
+})
+const minToInput = (r: AutoRule) => (r.kind !== 'habit' ? '' : r.metric === 'sleep' ? String(Math.round((r.min / 60) * 100) / 100).replace('.', ',') : String(r.min))
 /** Le regole superate restano selezionabili solo per gli obiettivi che già le usano. */
 const ruleOptions = computed<ComboOption[]>(() => AUTO_RULES.filter((r) => !r.legacy || props.goal?.auto?.kind === r.kind).map((r) => ({ value: r.kind, label: r.label })))
 const categoryOptions = computed<ComboOption[]>(() => auto.categories.value.map((c) => ({ value: c, label: c })))
@@ -43,10 +53,11 @@ const amountLabel = computed(() => {
     case 'category-count': return 'Al massimo (acquisti al mese)'
     case 'save-min': return `Almeno (${auto.baseCurrency.value} al mese)`
     case 'liquidity-target': return `Liquidità da raggiungere (${auto.baseCurrency.value})`
+    case 'habit': return 'Giorni a settimana (1–7)'
     default: return `Al massimo (${auto.baseCurrency.value} al mese)`
   }
 })
-const builtRule = computed(() => (mode.value === 'auto' ? normalizeRule({ kind: rule.kind, category: rule.category, amount: amountValue.value }) : null))
+const builtRule = computed(() => (mode.value === 'auto' ? normalizeRule({ kind: rule.kind, category: rule.category, amount: amountValue.value, metric: rule.metric, min: minValue.value }) : null))
 const titlePlaceholder = computed(() => (builtRule.value ? ruleTitle(builtRule.value, auto.money) : mode.value === 'auto' ? 'Es. Meno di 200 € al mese in Ristoranti' : 'Es. Correre una mezza maratona'))
 
 interface MilestoneForm { id: string; title: string; due: string; done: boolean }
@@ -73,6 +84,8 @@ watch(
     mode.value = r ? 'auto' : 'manual'
     rule.kind = r?.kind ?? 'category-cap'
     rule.category = r ? ruleCategory(r) ?? '' : ''
+    rule.metric = r?.kind === 'habit' ? r.metric : 'water'
+    rule.min = r ? minToInput(r) : ''
     rule.amount = r ? toInput(r) : ''
   },
   { immediate: true },
@@ -109,7 +122,7 @@ function save() {
   }
   const draft = {
     title: form.title.trim() || (autoRule ? ruleTitle(autoRule, auto.money) : ''),
-    area: isAuto ? 'finanze' : form.area,
+    area: autoRule?.kind === 'habit' ? METRICS[autoRule.metric].area : isAuto ? 'finanze' : form.area,
     auto: autoRule,
     why: form.why.trim() || undefined,
     description: form.description.trim() || undefined,
@@ -142,10 +155,21 @@ function remove() {
 
       <fieldset v-if="mode === 'auto'" class="gf__auto">
         <legend class="sr-only">Regola automatica</legend>
-        <p class="muted small">Ogni mese l'app controlla i movimenti delle Finanze e segna se la regola è stata rispettata. Se cambi la soglia, vale da questo mese: i mesi passati restano valutati con quella di allora.</p>
+        <p v-if="isHabit" class="muted small">Ogni settimana l'app controlla le pagine del giorno dell'Agenda e conta i giorni in cui hai raggiunto la soglia. Se cambi il numero di giorni, vale da questa settimana.</p>
+        <p v-else class="muted small">Ogni mese l'app controlla i movimenti delle Finanze e segna se la regola è stata rispettata. Se cambi la soglia, vale da questo mese: i mesi passati restano valutati con quella di allora.</p>
         <div class="gf__field">
-          <span>Regola mensile</span>
-          <UiCombobox v-model="rule.kind" :options="ruleOptions" label="Regola mensile" />
+          <span>Regola</span>
+          <UiCombobox v-model="rule.kind" :options="ruleOptions" label="Regola" />
+        </div>
+        <div v-if="isHabit" class="gf__grid">
+          <div class="gf__field">
+            <span>Cosa</span>
+            <UiCombobox v-model="rule.metric" :options="metricOptions" label="Abitudine" />
+          </div>
+          <label class="gf__field">
+            <span>{{ METRICS[rule.metric].inputLabel }}</span>
+            <input v-model="rule.min" class="input num" inputmode="decimal" :placeholder="rule.metric === 'steps' ? 'Es. 8000' : rule.metric === 'sleep' ? 'Es. 7' : 'Es. 8'" autocomplete="off" />
+          </label>
         </div>
         <div v-if="meta.needsCategory || meta.needsAmount" class="gf__grid">
           <div v-if="meta.needsCategory" class="gf__field">
@@ -154,7 +178,7 @@ function remove() {
           </div>
           <label v-if="meta.needsAmount" class="gf__field">
             <span>{{ amountLabel }}</span>
-            <input v-model="rule.amount" class="input num" :inputmode="meta.unit === 'money' ? 'decimal' : 'numeric'" :placeholder="meta.unit === 'percent' ? 'Es. 15' : meta.unit === 'count' ? 'Es. 8' : 'Es. 200'" autocomplete="off" />
+            <input v-model="rule.amount" class="input num" :inputmode="meta.unit === 'money' ? 'decimal' : 'numeric'" :placeholder="meta.unit === 'percent' ? 'Es. 15' : meta.unit === 'count' ? 'Es. 8' : meta.unit === 'days' ? 'Es. 5' : 'Es. 200'" autocomplete="off" />
           </label>
         </div>
       </fieldset>
