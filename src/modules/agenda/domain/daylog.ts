@@ -74,6 +74,8 @@ export interface DayEntry {
   solidarity: SolidarityActivity[]
   /** Peso del giorno in kg (facoltativo, non è una sezione: non conta per «giornata completa»). */
   weight: number | null
+  /** Passi del giorno (facoltativo, come il peso: non segna la sezione allenamento). */
+  steps: number | null
   updatedAt: string
 }
 
@@ -230,6 +232,7 @@ export const blankEntry = (date: IsoDay): DayEntry => ({
   care: emptyCare(),
   solidarity: [],
   weight: null,
+  steps: null,
   updatedAt: new Date().toISOString(),
 })
 
@@ -243,6 +246,15 @@ export function normalizeWeight(v: unknown): number | null {
   if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n >= 1000) return null
   return Math.round(n * 100) / 100
 }
+/** Passi plausibili (intero tra 1 e 199.999, accetta «8.500» e «8 500»); null altrimenti. */
+export function normalizeSteps(v: unknown): number | null {
+  const n = typeof v === 'string' ? Number(v.replace(/[\s.']/g, '')) : v
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null
+  const r = Math.round(n)
+  return r > 0 && r < 200000 ? r : null
+}
+/** Passi con il separatore delle migliaia («8.500»). */
+export const fmtSteps = (n: number | null) => (n === null ? '—' : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'))
 const arr = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : [])
 
 /** Prime versioni: categorie «brain» come codici, pasti separati, cura di sé come tre interruttori. */
@@ -285,6 +297,7 @@ export function normalizeEntry(raw: Partial<DayEntry> & { date: IsoDay }): DayEn
     care: careItems(r.care),
     solidarity: arr(r.solidarity).map((x) => ({ id: str(x.id), what: str(x.what), minutes: num(x.minutes), notes: str(x.notes) })),
     weight: normalizeWeight(r.weight),
+    steps: normalizeSteps(r.steps),
     updatedAt: str(r.updatedAt) || new Date().toISOString(),
   }
 }
@@ -308,7 +321,7 @@ export function filledSections(e: DayEntry): Set<SectionId> {
   return out
 }
 
-export const isEmptyEntry = (e: DayEntry) => filledSections(e).size === 0 && e.weight === null
+export const isEmptyEntry = (e: DayEntry) => filledSections(e).size === 0 && e.weight === null && e.steps === null
 
 /** Copia da salvare: senza righe lasciate vuote negli elenchi. */
 export function compactEntry(e: DayEntry): DayEntry {
@@ -403,6 +416,10 @@ export interface PeriodSummary {
   solidarityByWhat: { what: string; count: number; minutes: number }[]
   /** Pesate nel periodo, dalla più vecchia. */
   weights: { date: IsoDay; kg: number }[]
+  /** Giorni con i passi segnati, dal più vecchio. */
+  steps: { date: IsoDay; steps: number }[]
+  /** Media dei passi nei giorni in cui sono segnati. */
+  stepsAvg: number | null
 }
 
 /** Riepilogo del periodo `from`–`to` (inclusi). */
@@ -414,6 +431,10 @@ export function summarize(get: (d: IsoDay) => DayEntry | null, from: IsoDay, to:
   const workouts = list.flatMap((e) => e.workouts.filter(hasWorkout))
   const brain = list.flatMap((e) => e.brain.filter(hasBrain).map((b) => ({ ...b, date: e.date })))
   const solidarity = list.flatMap((e) => e.solidarity.filter(hasSolidarity))
+  const steps = list
+    .filter((e) => e.steps !== null)
+    .map((e) => ({ date: e.date, steps: e.steps! }))
+    .sort((a, b) => a.date.localeCompare(b.date))
 
   const byType = new Map<string, { type: string; count: number; minutes: number }>()
   for (const w of workouts) {
@@ -485,6 +506,8 @@ export function summarize(get: (d: IsoDay) => DayEntry | null, from: IsoDay, to:
       .filter((e) => e.weight !== null)
       .map((e) => ({ date: e.date, kg: e.weight! }))
       .sort((a, b) => a.date.localeCompare(b.date)),
+    steps,
+    stepsAvg: avg(steps.map((x) => x.steps)),
   }
 }
 

@@ -4,7 +4,7 @@ import { uid } from '@/core/utils/persisted'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import DaySection from './DaySection.vue'
 import CategoryChips from './CategoryChips.vue'
-import { INTENSITIES, fmtWeight, normalizeWeight, type Workout } from '../../domain/daylog'
+import { INTENSITIES, fmtSteps, fmtWeight, normalizeSteps, normalizeWeight, type Workout } from '../../domain/daylog'
 import { useDayStore } from '../../store/dayStore'
 
 /** `lastWeight`: ultima pesata prima di questo giorno, per mostrare la differenza. */
@@ -12,13 +12,22 @@ const props = defineProps<{ lastWeight?: { date: string; kg: number } | null }>(
 const workouts = defineModel<Workout[]>({ required: true })
 /** Peso del giorno (kg), facoltativo: sta con l'attività fisica. */
 const weight = defineModel<number | null>('weight', { default: null })
+/** Passi del giorno, facoltativi. */
+const steps = defineModel<number | null>('steps', { default: null })
 const store = useDayStore()
 
 const total = computed(() => workouts.value.reduce((a, w) => a + (w.minutes ?? 0), 0))
-const summary = computed(() => [total.value ? `${total.value} min` : '', weight.value !== null ? `⚖️ ${fmtWeight(weight.value)}` : ''].filter(Boolean).join(' · '))
+const summary = computed(() =>
+  [total.value ? `${total.value} min` : '', steps.value !== null ? `👣 ${fmtSteps(steps.value)}` : '', weight.value !== null ? `⚖️ ${fmtWeight(weight.value)}` : ''].filter(Boolean).join(' · '),
+)
 
 function setWeight(v: string) {
   weight.value = v.trim() === '' ? null : normalizeWeight(v)
+}
+function setSteps(input: HTMLInputElement) {
+  steps.value = input.value.trim() === '' ? null : normalizeSteps(input.value)
+  // Riscrive il valore normalizzato (o lo svuota se non valido).
+  input.value = steps.value === null ? '' : fmtSteps(steps.value)
 }
 const delta = computed(() => {
   if (weight.value === null || !props.lastWeight) return null
@@ -59,7 +68,17 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
     </ul>
     <CategoryChips section="workouts" placeholder="Es. Tennis, Arrampicata…" @pick="add" @added="add" />
 
-    <div class="dy-field wk__weight">
+    <div class="dy-field wk__extra">
+      <label class="dy-label" for="day-steps">👣 Passi <em class="wk__opt">(facoltativo)</em></label>
+      <div class="wk__row">
+        <span class="wk__kg">
+          <input id="day-steps" type="text" inputmode="numeric" class="input num" :value="steps === null ? '' : fmtSteps(steps)" placeholder="—" autocomplete="off" @change="setSteps($event.target as HTMLInputElement)" />
+          <span aria-hidden="true">passi</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="dy-field">
       <label class="dy-label" for="day-weight">⚖️ Peso <em class="wk__opt">(facoltativo)</em></label>
       <div class="wk__row">
         <span class="wk__kg">
@@ -74,7 +93,7 @@ const setMinutes = (w: Workout, v: string) => (w.minutes = v === '' ? null : Mat
 </template>
 
 <style scoped>
-.wk__weight { padding-top: 14px; border-top: 1px solid var(--border); }
+.wk__extra { padding-top: 14px; border-top: 1px solid var(--border); }
 .wk__opt { font-style: normal; color: var(--text-muted); }
 .wk__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .wk__kg { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }

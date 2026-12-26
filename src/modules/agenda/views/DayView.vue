@@ -254,7 +254,7 @@ useOpenFromQuery(() => void writeJournal())
       <!-- Check-in psicofisico -->
       <div class="dv__check stack">
         <SleepSection id="sec-sleep" v-model="draft.sleep" />
-        <WorkoutSection id="sec-workouts" v-model="draft.workouts" v-model:weight="draft.weight" :last-weight="lastWeight" />
+        <WorkoutSection id="sec-workouts" v-model="draft.workouts" v-model:weight="draft.weight" v-model:steps="draft.steps" :last-weight="lastWeight" />
         <FoodSection id="sec-food" v-model="draft.food" />
         <BrainSection id="sec-brain" v-model="draft.brain" :recent-titles="recentTitles" />
         <CareSection id="sec-care" v-model="draft.care" :days-since="careDaysSince" />

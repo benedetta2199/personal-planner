@@ -3,7 +3,7 @@ import type { Rows, SyncedModuleDef } from '@/core/db/tableSync'
 import { legacyCopy } from '@/core/db/legacyCopy'
 import { hhmm, int, isObj, str } from '@/core/db/rowHelpers'
 import type { IsoDay } from '@/core/utils/dates'
-import { CATEGORY_SECTIONS, defaultCategories, findCategory, isEmptyEntry, normalizeCatalog, normalizeEntry, normalizeWeight, type CategoryCatalog, type DayEntry } from '../domain/daylog'
+import { CATEGORY_SECTIONS, defaultCategories, findCategory, isEmptyEntry, normalizeCatalog, normalizeEntry, normalizeSteps, normalizeWeight, type CategoryCatalog, type DayEntry } from '../domain/daylog'
 
 export interface DayData {
   version: 1
@@ -52,6 +52,7 @@ export function daysToRows(s: DayData): Rows {
         brain: e.brain,
         solidarity: e.solidarity,
         weight_kg: normalizeWeight(e.weight),
+        steps: normalizeSteps(e.steps),
       })),
     user_settings: [{ key: CATEGORIES_KEY, value: s.categories }],
   }
@@ -74,6 +75,7 @@ export function daysFromRows(rows: Rows): DayData {
       care: r.care,
       solidarity: r.solidarity,
       weight: r.weight_kg,
+      steps: r.steps,
       updatedAt: r.updated_at,
     } as unknown as Partial<DayEntry> & { date: IsoDay })
   }

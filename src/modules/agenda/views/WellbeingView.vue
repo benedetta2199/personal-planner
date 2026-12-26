@@ -12,7 +12,7 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import { addDaysTo, dayRange, fmtShortDay, fmtDayMonth, type IsoDay } from '@/core/utils/dates'
 import SleepChart from '../components/day/SleepChart.vue'
 import WeightChart from '../components/day/WeightChart.vue'
-import { FOOD_FLAGS, MOODS, careHas, filledSections, fmtDuration, fmtWeight, sleepMinutes, summarize, type DayEntry } from '../domain/daylog'
+import { FOOD_FLAGS, MOODS, careHas, filledSections, fmtDuration, fmtSteps, fmtWeight, sleepMinutes, summarize, type DayEntry } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 
@@ -76,12 +76,16 @@ const weightValues = computed(() => {
   const byDay = new Map(s.value.weights.map((w) => [w.date, w.kg]))
   return range.value.map((d) => byDay.get(d) ?? null)
 })
+const stepsValues = computed(() => {
+  const byDay = new Map(s.value.steps.map((x) => [x.date, x.steps]))
+  return range.value.map((d) => byDay.get(d) ?? null)
+})
 const fmtDiff = (d: number) => (d === 0 ? 'invariato' : `${d > 0 ? '+' : '−'}${fmtWeight(Math.abs(d))}`)
 
 const empty = computed(() => s.value.logged === 0)
 
 // ---- Card con anteprima e dettaglio -------------------------------------------------
-type CardId = 'sleep' | 'workouts' | 'food' | 'brain' | 'care' | 'solidarity' | 'weight' | 'mood' | 'consistency'
+type CardId = 'sleep' | 'workouts' | 'food' | 'brain' | 'care' | 'solidarity' | 'steps' | 'weight' | 'mood' | 'consistency'
 interface Card {
   id: CardId
   emoji: string
@@ -105,6 +109,10 @@ const cards = computed<Card[]>(() => {
     { id: 'care', emoji: '🧴', label: 'Cura di sé', value: String(v.careDays), unit: 'giorni', hint: v.careByItem.slice(0, 3).map((c) => `${c.item} ${every(c.days)}`).join(' · ') || '—', days: v.careDays, rows: (id) => id.startsWith('care-') },
     { id: 'solidarity', emoji: '🤝', label: 'Solidarietà', value: String(v.solidarityCount), unit: 'volte', hint: v.solidarityMinutes ? `${fmtDuration(v.solidarityMinutes)} dedicate` : '—', days: rowCount('solidarity'), rows: (id) => id === 'solidarity' },
   ]
+  if (v.steps.length) {
+    const best = v.steps.reduce((a, b) => (b.steps > a.steps ? b : a))
+    out.push({ id: 'steps', emoji: '👣', label: 'Passi', value: fmtSteps(v.stepsAvg), unit: 'al giorno', hint: `media di ${v.steps.length} giorni · record ${fmtSteps(best.steps)} il ${fmtDayMonth(best.date)}`, days: v.steps.length, rows: () => false })
+  }
   const w = weight.value
   if (w) out.push({ id: 'weight', emoji: '⚖️', label: 'Peso', value: fmtWeight(w.last.kg, false), unit: 'kg', hint: w.diff === null ? `pesata del ${fmtDayMonth(w.last.date)}` : `${fmtDiff(w.diff)} nel periodo · ${w.count} pesate`, days: w.count, rows: () => false })
   out.push({ id: 'mood', emoji: '✍️', label: 'Umore medio', value: v.mood ? MOODS[Math.round(v.mood) - 1].emoji : '—', unit: fmt1(v.mood), hint: 'su 5 · dal diario', days: rowCount('journal'), rows: (id) => id === 'journal' })
@@ -240,6 +248,11 @@ const goTo = (d: IsoDay) => ({ name: 'agenda-today', query: { giorno: d } })
             <SleepChart :days="range" :values="sleepScores" color="--series-3" :format="(v) => String(Math.round(v))" :max="100" label="Punteggio sonno" />
           </div>
         </template>
+
+        <div v-else-if="shown.id === 'steps'" class="wd__block">
+          <h3 class="wd__h">Passi al giorno</h3>
+          <SleepChart :days="range" :values="stepsValues" color="--series-5" :format="fmtSteps" label="Passi" />
+        </div>
 
         <div v-else-if="shown.id === 'weight'" class="wd__block">
           <h3 class="wd__h">Andamento</h3>

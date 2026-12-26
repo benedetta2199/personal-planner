@@ -174,3 +174,23 @@ describe('peso', () => {
     expect(summarize((d) => (d === '2026-12-10' ? e : null), '2026-12-01', '2026-12-13').weights).toEqual([{ date: '2026-12-10', kg: 62.4 }])
   })
 })
+
+describe('passi', () => {
+  it('normalizza i passi e li conta come dato del giorno senza segnare sezioni', async () => {
+    const { normalizeSteps, fmtSteps } = await import('../daylog.js')
+    expect(normalizeSteps('8.500')).toBe(8500)
+    expect(normalizeSteps('12 000')).toBe(12000)
+    expect(normalizeSteps(0)).toBeNull()
+    expect(normalizeSteps('abc')).toBeNull()
+    expect(normalizeSteps(500000)).toBeNull()
+    expect(fmtSteps(8500)).toBe('8.500')
+    const e = { ...blankEntry('2026-12-10'), steps: 8000 }
+    const f = { ...blankEntry('2026-12-11'), steps: 10000 }
+    expect(filledSections(e).size).toBe(0)
+    expect(isEmptyEntry(e)).toBe(false)
+    expect(normalizeEntry({ date: '2026-12-10', steps: 8000 } as Partial<DayEntry> & { date: string }).steps).toBe(8000)
+    const s = summarize((d) => (d === '2026-12-10' ? e : d === '2026-12-11' ? f : null), '2026-12-01', '2026-12-13')
+    expect(s.steps).toEqual([{ date: '2026-12-10', steps: 8000 }, { date: '2026-12-11', steps: 10000 }])
+    expect(s.stepsAvg).toBe(9000)
+  })
+})
