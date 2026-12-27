@@ -5,7 +5,7 @@
 // anche nel Vault di Supabase (vedi supabase/migrations/20261222120000_notifiche_push.sql).
 // Rigenerare le chiavi VAPID obbliga a riattivare le notifiche su ogni dispositivo.
 import { randomBytes } from 'node:crypto'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 
 const { publicKey, privateKey } = webpush.generateVAPIDKeys()
 console.log('Aggiungi queste righe a .env.local e alle variabili d’ambiente su Vercel:\n')

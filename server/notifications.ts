@@ -1,4 +1,4 @@
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { checkAccess, safeEqual } from './access.js'
 import { ownerLogin } from './auth.js'
 import type { ApiContext, ApiResult } from './vercel.js'
