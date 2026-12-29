@@ -2,7 +2,8 @@
 /**
  * Un task (con spunta) o un evento (senza spunta, anche su più giorni), con categoria, cadenza e stato.
  * Cliccando sul titolo si modifica. Con il dito, uno swipe verso destra sul task lo segna come fatto
- * (o di nuovo da fare); verso sinistra lo swipe resta della pagina.
+ * (o di nuovo da fare); verso sinistra lo swipe resta della pagina. Tasto destro o pressione prolungata:
+ * fatto, modifica, rimanda, duplica, pausa, elimina (useAgendaMenus).
  */
 import { computed, ref } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
@@ -13,10 +14,13 @@ import { daysBetween, fmtDayMonth, fmtShortDay, relativeDays } from '@/core/util
 import { categoryOf } from '../domain/catalog'
 import { isEvent, recurrenceLabel, type Occurrence } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
+import { vContextMenu } from '@/core/ui/contextMenu'
 
 /** `compact`: sul telefono una riga sola, senza cadenza e senza il «Oggi» che nella pagina del giorno è sottinteso. */
 const props = withDefaults(defineProps<{ occurrence: Occurrence; showDate?: boolean; compact?: boolean }>(), { showDate: true })
 const store = useAgendaStore()
+const { occurrenceMenu } = useAgendaMenus()
 
 const c = computed(() => props.occurrence.commitment)
 const cat = computed(() => categoryOf(c.value.category))
@@ -90,6 +94,7 @@ const badge = computed(() => {
 <template>
   <li
     ref="li"
+    v-context-menu="() => occurrenceMenu(occurrence, toggle)"
     class="occ"
     :class="[`occ--${occurrence.status}`, { 'occ--projected': occurrence.projected, 'occ--event': event, 'occ--swiping': reveal > 0, 'occ--compact': compact }]"
     :style="reveal > 0 ? { '--sw': `${reveal}px` } : undefined"

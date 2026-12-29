@@ -3,9 +3,11 @@
  * Calendario mensile: task, eventi (barre che attraversano i giorni), eventi degli altri calendari Google (sola lettura),
  * tappe degli obiettivi e dettaglio del giorno scelto.
  * Con il dito: swipe sul mese per il mese dopo/prima, sul giorno scelto per il giorno dopo/prima.
+ * Tasto destro (o pressione prolungata) su un giorno: nuovo task o evento in quella data; su un impegno: le sue azioni.
+ * Da tastiera: frecce nella griglia per i giorni, ← → (o K J) fuori dalla griglia per i mesi, T per tornare a oggi.
+ * «+ Aggiungi», il «+» della barra mobile e N creano nel giorno scelto (vedi useAgendaFocusDay).
  */
 import { computed, ref } from 'vue'
-import UiButton from '@/core/ui/UiButton.vue'
 import { usePeriodSwipe } from '@/core/gestures/swipe'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import {
@@ -20,7 +22,8 @@ import {
   WEEKDAY_SHORT,
   type IsoDay,
 } from '@/core/utils/dates'
-import { usePrimaryAction } from '@/core/ui/primaryAction'
+import { vContextMenu } from '@/core/ui/contextMenu'
+import { usePeriodShortcuts } from '@/core/ui/shortcuts'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
 import GoogleEventRow from '../components/GoogleEventRow.vue'
 import { categoryOf, CATEGORIES, NO_CATEGORY } from '../domain/catalog'
@@ -30,6 +33,8 @@ import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 import { useGameStore } from '../store/gameStore'
 import { useGoogleStore } from '../store/googleStore'
+import { useAgendaFocusDay } from '../composables/useAgendaAdd'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
 import { useGoalsStore } from '@/modules/goals/store'
 import { areaOf } from '@/modules/goals/domain'
 
@@ -136,13 +141,15 @@ function onKey(e: KeyboardEvent) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-day="${selected.value}"]`)?.focus())
 }
 
-usePrimaryAction(() => ({
-  label: `Aggiungi il ${fmtLongDay(selected.value)}`,
-  menu: [
-    { label: 'Nuovo task', icon: 'checkCircle', run: () => store.openEditor({ date: selected.value, kind: 'task' }) },
-    { label: 'Nuovo evento', icon: 'calendar', run: () => store.openEditor({ date: selected.value, kind: 'event' }) },
-  ],
-}))
+useAgendaFocusDay(() => selected.value)
+usePeriodShortcuts({ unit: 'Mese', prev: () => shift(-1), next: () => shift(1), current: goToday })
+
+/** Menu contestuali: il giorno toccato diventa anche quello scelto, così si vede a cosa si riferisce. */
+const { dayMenu, occurrenceMenu, googleMenu } = useAgendaMenus()
+function cellMenu(d: IsoDay) {
+  pick(d)
+  return dayMenu(d)
+}
 
 // ---- Giorno scelto -----------------------------------------------------------------
 const dayItems = computed(() => byDay.value.get(selected.value) ?? [])
@@ -200,6 +207,7 @@ const MAX_CHIPS = 3
               :class="{ out: !inMonth(d), today: d === store.today, sel: d === selected, we: isoWeekday(d) >= 6, past: d < store.today }"
               :aria-selected="d === selected"
               :aria-label="`${fmtLongDay(d)}: ${countOf(d)} elementi`"
+              v-context-menu="() => cellMenu(d)"
               @click="pick(d)"
             >
               <span class="cal__top">
@@ -210,6 +218,7 @@ const MAX_CHIPS = 3
                 <span
                   v-for="o in (byDay.get(d) ?? []).slice(0, MAX_CHIPS)"
                   :key="o.commitment.id + o.date"
+                  v-context-menu="() => occurrenceMenu(o)"
                   class="cal__chip"
                   :class="[
                     `st-${o.status}`,
@@ -226,7 +235,7 @@ const MAX_CHIPS = 3
                   <span v-if="!isEvent(o.commitment)" class="cal__dot" aria-hidden="true" />
                   <span class="cal__txt">{{ isEvent(o.commitment) && !showTitle(o, d) ? ' ' : o.commitment.title }}</span>
                 </span>
-                <span v-for="g in googleChips(d)" :key="g.id" class="cal__chip cal__chip--google" :class="{ 'join-l': g.start < d && isoWeekday(d) !== 1, 'join-r': g.end > d && isoWeekday(d) !== 7 }" :style="{ '--c': g.color }" :title="`${g.time ? `${g.time} ` : ''}${g.title} · ${g.calendar}`">
+                <span v-for="g in googleChips(d)" :key="g.id" v-context-menu="() => googleMenu(g, d)" class="cal__chip cal__chip--google" :class="{ 'join-l': g.start < d && isoWeekday(d) !== 1, 'join-r': g.end > d && isoWeekday(d) !== 7 }" :style="{ '--c': g.color }" :title="`${g.time ? `${g.time} ` : ''}${g.title} · ${g.calendar}`">
                   <span class="cal__txt">{{ g.start < d && isoWeekday(d) !== 1 ? ' ' : g.time ? `${g.time} ${g.title}` : g.title }}</span>
                 </span>
                 <span v-for="g in goalChips(d)" :key="g.goal.id + g.title" class="cal__chip cal__chip--goal" :class="{ 'st-done': g.done }" :title="g.title">
@@ -250,7 +259,7 @@ const MAX_CHIPS = 3
         </ul>
       </section>
 
-      <aside ref="detailEl" class="panel cal__detail" aria-live="polite">
+      <aside ref="detailEl" v-context-menu="() => dayMenu(selected)" class="panel cal__detail" aria-live="polite">
         <div ref="detailBody" class="cd__body">
           <header class="cd__head">
             <div class="cd__date" :class="{ today: selected === store.today }">
@@ -259,10 +268,6 @@ const MAX_CHIPS = 3
                 <strong>{{ fmtLongDay(selected).split(' ')[0] }}</strong>
                 <span class="muted small">{{ fmtLongDay(selected).split(' ').slice(1).join(' ') }} · {{ selRelative }}</span>
               </div>
-            </div>
-            <div class="cd__add">
-              <UiButton size="sm" variant="primary" icon="plus" @click="store.openEditor({ date: selected, kind: 'task' })">Task</UiButton>
-              <UiButton size="sm" icon="calendar" @click="store.openEditor({ date: selected, kind: 'event' })">Evento</UiButton>
             </div>
           </header>
 
@@ -396,7 +401,6 @@ const MAX_CHIPS = 3
 .cd__date.today .cd__num { background: var(--orange); color: #fff; }
 .cd__date div { display: flex; flex-direction: column; }
 .cd__date strong { font-size: 1.05rem; text-transform: capitalize; }
-.cd__add { display: flex; gap: 6px; }
 .cd__page { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); color: var(--text-primary); }
 .cd__page:hover { background: var(--brand-soft); text-decoration: none; }
 .cd__page-ico { font-size: 1.4rem; }

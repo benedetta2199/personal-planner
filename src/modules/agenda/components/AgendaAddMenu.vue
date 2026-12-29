@@ -1,17 +1,26 @@
 <script setup lang="ts">
-/** «+ Aggiungi» nell'intestazione dell'agenda: un clic su «Task» crea subito, la freccia apre tutte le scelte. */
+/**
+ * «+ Aggiungi» nell'intestazione dell'agenda: il pulsante crea subito quello che serve nella pagina (task; obiettivo o abitudine
+ * nelle loro pagine), la freccia apre tutte le scelte. Task ed eventi nascono nel giorno mostrato (vedi useAgendaAdd).
+ */
+import { computed } from 'vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import UiIcon from '@/core/ui/UiIcon.vue'
+import { fmtShortDay } from '@/core/utils/dates'
 import { useAgendaAdd } from '../composables/useAgendaAdd'
+import { useAgendaStore } from '../store/agendaStore'
 
-const { items } = useAgendaAdd()
+const store = useAgendaStore()
+const { items, main } = useAgendaAdd()
+/** Giorno in cui nasceranno task ed eventi, se non è oggi. */
+const dayHint = computed(() => (store.focusDay && store.focusDay !== store.today ? fmtShortDay(store.focusDay) : ''))
 </script>
 
 <template>
   <div class="aam">
-    <button type="button" class="aam__main" @click="items[0].run()">
+    <button type="button" class="aam__main" :title="dayHint && main.label === 'Nuovo task' ? `Nuovo task il ${dayHint}` : undefined" @click="main.run()">
       <UiIcon name="plus" :size="17" />
-      <span>Nuovo task</span>
+      <span>{{ main.label }}</span>
     </button>
     <DropdownMenuRoot>
       <DropdownMenuTrigger as-child>
@@ -21,12 +30,13 @@ const { items } = useAgendaAdd()
       </DropdownMenuTrigger>
       <DropdownMenuPortal>
         <DropdownMenuContent class="aam__menu" align="end" :side-offset="8" :collision-padding="12">
-          <span class="aam__cap">Aggiungi</span>
+          <span class="aam__cap">Aggiungi<template v-if="dayHint"> · {{ dayHint }}</template></span>
           <template v-for="(it, i) in items" :key="it.label">
             <DropdownMenuSeparator v-if="i === 2 || i === 5" class="aam__sep" />
             <DropdownMenuItem class="aam__item" @select="it.run()">
               <span class="aam__ico"><UiIcon :name="it.icon" :size="15" /></span>
               {{ it.label }}
+              <kbd v-if="it.key" class="aam__key" aria-hidden="true">N {{ it.key.toUpperCase() }}</kbd>
             </DropdownMenuItem>
           </template>
         </DropdownMenuContent>
@@ -60,6 +70,11 @@ const { items } = useAgendaAdd()
 .aam__item[data-highlighted] { background: var(--surface-2); }
 .aam__ico { width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-secondary); }
 .aam__item[data-highlighted] .aam__ico { background: var(--ink); color: var(--brand); }
+.aam__key {
+  margin-left: auto; padding: 1px 5px; border-radius: 6px; border: 1px solid var(--border);
+  font: inherit; font-size: 0.7rem; font-weight: 600; color: var(--text-muted); background: var(--surface-2); white-space: nowrap;
+}
+@media (pointer: coarse) { .aam__key { display: none; } }
 .aam__sep { height: 1px; margin: 4px 8px; background: var(--border); }
 @media (prefers-reduced-motion: reduce) { .aam__menu[data-state='open'] { animation: none; } .aam__more svg { transition: none; } }
 </style>

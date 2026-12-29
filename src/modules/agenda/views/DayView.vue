@@ -5,7 +5,8 @@
  * Sul telefono: barra del giorno fissa in alto con il pulsante degli impegni (in un pannello dal basso), le sezioni e 🎯 per
  * le missioni; il diario resta nella pagina; le altre sezioni sono card, due per riga, che si aprono in un pannello.
  * Si può scorrere ai giorni precedenti per completarli; il giorno è anche nell'indirizzo (?giorno=aaaa-mm-gg).
- * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra).
+ * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra); da tastiera ← → (o K J),
+ * e T per tornare a oggi. «+ Aggiungi», il «+» della barra mobile e N creano task ed eventi nel giorno mostrato (useAgendaFocusDay).
  * Le notifiche aprono una sezione con ?sezione=… (es. «food» per l'acqua, «impegni» per i task): vedi notifications/domain/links.ts.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -17,7 +18,8 @@ import UiDialog from '@/core/ui/UiDialog.vue'
 import { usePeriodSwipe } from '@/core/gestures/swipe'
 import { prefersReducedMotion } from '@/core/gestures/motion'
 import { OPEN_COMMITMENTS, SECTION_PARAM } from '@/modules/notifications/domain/links'
-import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
+import { useOpenFromQuery } from '@/core/ui/primaryAction'
+import { usePeriodShortcuts } from '@/core/ui/shortcuts'
 import { addDaysTo, fmtLongDay, type IsoDay } from '@/core/utils/dates'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
 import DayCommitments from '../components/DayCommitments.vue'
@@ -37,6 +39,7 @@ import { useGameStore } from '../store/gameStore'
 import { useDayDraft } from '../composables/useDayDraft'
 import { provideDaySteps } from '../composables/useDaySteps'
 import { useDayAgenda } from '../composables/useDayAgenda'
+import { useAgendaFocusDay } from '../composables/useAgendaAdd'
 
 const agenda = useAgendaStore()
 const days = useDayStore()
@@ -133,15 +136,10 @@ async function writeJournal() {
   await nextTick()
   journalRef.value?.focusText()
 }
-usePrimaryAction({
-  label: 'Aggiungi alla giornata',
-  menu: [
-    { label: 'Nuovo task', icon: 'checkCircle', run: () => agenda.openEditor({ kind: 'task', date: date.value }) },
-    { label: 'Nuovo evento', icon: 'calendar', run: () => agenda.openEditor({ kind: 'event', date: date.value }) },
-    { label: 'Scrivi il diario', icon: 'book', run: () => void writeJournal() },
-  ],
-})
+/** «Diario e benessere» del menu «Aggiungi» porta qui con ?nuovo: si apre il diario, pronto per scrivere. */
 useOpenFromQuery(() => void writeJournal())
+useAgendaFocusDay(() => date.value)
+usePeriodShortcuts({ unit: 'Giorno', prev: () => (date.value = addDaysTo(date.value, -1)), next: () => (date.value = addDaysTo(date.value, 1)), current: () => (date.value = agenda.today) })
 
 // ---- Aperta da una notifica: ?sezione=food apre quella sezione, ?sezione=impegni gli impegni del giorno ----
 const sectionIds = new Set<string>(SECTIONS.map((s) => s.id))

@@ -186,3 +186,9 @@ input[type='checkbox']:checked { animation: check-pop 0.28s var(--ease-spring); 
     scroll-behavior: auto !important;
   }
 }
+
+/* Elementi con menu contestuale (core/ui/contextMenu.ts): tenendo premuto con il dito si apre il menu,
+   non la selezione del testo né l'anteprima del link. */
+@media (pointer: coarse) {
+  [data-ctx] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+}

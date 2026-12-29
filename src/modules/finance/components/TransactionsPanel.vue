@@ -12,11 +12,12 @@ import TxRow from './TxRow.vue'
 import MonthSwitcher from './MonthSwitcher.vue'
 import TxFilters from './TxFilters.vue'
 import TxFilterButton from './TxFilterButton.vue'
+import { vContextMenu, type MenuEntries } from '@/core/ui/contextMenu'
 
 const props = defineProps<{ dataset: FinanceDataset; operations: Operation[] }>()
 /** Mese mostrato: condiviso con la pagina, così si può cambiare anche da qui. */
 const month = defineModel<string>('month', { required: true })
-const emit = defineEmits<{ open: [op: Operation]; add: [date: string] }>()
+const emit = defineEmits<{ open: [op: Operation]; duplicate: [op: Operation]; add: [date: string] }>()
 
 const view = ref<'list' | 'calendar'>('calendar')
 const kind = ref<'all' | 'expense' | 'income' | 'transfer'>('all')
@@ -27,6 +28,15 @@ watch(view, (v) => v === 'list' && (selectedDay.value = null))
 
 const today = todayIso()
 const cur = computed(() => props.dataset.baseCurrency)
+
+/** Tasto destro (o pressione prolungata) su un giorno del calendario: voce in quella data, movimenti del giorno. */
+function dayMenu(date: string): MenuEntries {
+  return [
+    { heading: dayLabel(date) },
+    { label: 'Aggiungi voce in questo giorno', icon: 'plus', key: 'n', run: () => emit('add', date) },
+    selectedDay.value !== date && { label: 'Mostra i movimenti del giorno', icon: 'list', key: 'v', run: () => (selectedDay.value = date) },
+  ]
+}
 
 // ---- Filtri (locali al pannello: non toccano i filtri globali delle altre pagine) ----
 const showFilters = ref(false)
@@ -147,7 +157,7 @@ usePeriodSwipe(calEl, calEl, { prev: () => (month.value = shiftMonth(month.value
           <span class="num" :class="g.net > 0 ? 'pos' : 'neg'">{{ netText(g.net) }}</span>
         </header>
         <ul>
-          <li v-for="op in g.ops" :key="op.id"><TxRow :op="op" @open="emit('open', $event)" /></li>
+          <li v-for="op in g.ops" :key="op.id"><TxRow :op="op" @open="emit('open', $event)" @duplicate="emit('duplicate', $event)" /></li>
         </ul>
       </section>
     </div>
@@ -166,6 +176,7 @@ usePeriodSwipe(calEl, calEl, { prev: () => (month.value = shiftMonth(month.value
             :class="{ 'cal__cell--today': c.date === today, 'cal__cell--on': c.date === selectedDay }"
             :aria-label="`${dayLabel(c.date)}: ${c.count} movimenti${c.inc ? ', entrate ' + formatMoney(c.inc, cur) : ''}${c.out ? ', uscite ' + formatMoney(c.out, cur) : ''}`"
             :aria-selected="c.date === selectedDay"
+            v-context-menu="() => dayMenu(c.date)"
             @click="selectedDay = selectedDay === c.date ? null : c.date"
             @dblclick="emit('add', c.date)"
           >
@@ -177,7 +188,7 @@ usePeriodSwipe(calEl, calEl, { prev: () => (month.value = shiftMonth(month.value
         </template>
       </div>
       <p class="muted small cal__hint">
-        <span class="pos">+ entrate</span> · <span class="neg">− uscite</span>. Tocca un giorno per vederne i movimenti: il pulsante + aggiungerà la voce in quella data (doppio clic per aggiungere subito).
+        <span class="pos">+ entrate</span> · <span class="neg">− uscite</span>. Tocca un giorno per vederne i movimenti: il pulsante + aggiungerà la voce in quella data (doppio clic, tasto destro o pressione prolungata per aggiungere subito).
         <span class="tp__touch">Scorri il calendario per cambiare mese.</span>
       </p>
       <section v-if="selectedDay" class="tp__day tp__selected">
@@ -186,7 +197,7 @@ usePeriodSwipe(calEl, calEl, { prev: () => (month.value = shiftMonth(month.value
         </header>
         <p v-if="!selectedOps.length" class="muted small tp__none">Nessun movimento in questo giorno.</p>
         <ul>
-          <li v-for="op in selectedOps" :key="op.id"><TxRow :op="op" @open="emit('open', $event)" /></li>
+          <li v-for="op in selectedOps" :key="op.id"><TxRow :op="op" @open="emit('open', $event)" @duplicate="emit('duplicate', $event)" /></li>
         </ul>
       </section>
     </div>

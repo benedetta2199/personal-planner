@@ -3,7 +3,8 @@
  * Lista del periodo (giorno, settimana, mese, anno): task ed eventi insieme, con un filtro sul tipo
  * (nell'indirizzo: ?tipo=task o ?tipo=eventi). Ogni impegno ricorrente compare nei periodi in cui scade;
  * con «Task» si può filtrare anche per cadenza. Sostituisce le vecchie pagine Task ed Eventi.
- * Con il dito, uno swipe sulla vista porta al periodo successivo (a sinistra) o al precedente (a destra).
+ * Con il dito, uno swipe sulla vista porta al periodo successivo (a sinistra) o al precedente (a destra); da tastiera ← → (o K J),
+ * e T per il periodo attuale. Tasto destro su un giorno della lista: nuovo task o evento in quella data.
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -12,6 +13,8 @@ import UiPeriodNav from '@/core/ui/UiPeriodNav.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import { usePeriodSwipe } from '@/core/gestures/swipe'
+import { vContextMenu } from '@/core/ui/contextMenu'
+import { usePeriodShortcuts } from '@/core/ui/shortcuts'
 import {
   addDaysTo,
   addMonthsTo,
@@ -28,6 +31,8 @@ import {
 import OccurrenceRow from '../components/OccurrenceRow.vue'
 import { HORIZON_LABEL, horizonOf, isEvent, type Horizon, type Occurrence } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
+import { useAgendaFocusDay } from '../composables/useAgendaAdd'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
 
 type Period = 'day' | 'week' | 'month' | 'year'
 type Kind = 'all' | 'task' | 'event'
@@ -169,6 +174,13 @@ const empty = computed(() =>
       : { title: 'Niente in questo periodo', text: 'Qui compaiono task ed eventi del periodo; quelli ricorrenti in base alla loro cadenza.' },
 )
 const newDate = computed(() => (period.value === 'day' ? cursor.value : null))
+/** Con il periodo «Giorno», «+ Aggiungi» e N creano nel giorno mostrato. */
+useAgendaFocusDay(() => newDate.value ?? store.today)
+const UNIT: Record<Period, string> = { day: 'Giorno', week: 'Settimana', month: 'Mese', year: 'Anno' }
+usePeriodShortcuts(() => ({ unit: UNIT[period.value], prev: () => shift(-1), next: () => shift(1), current: () => (cursor.value = store.today) }))
+/** I gruppi per giorno (periodo giorno o settimana) hanno il menu del giorno. */
+const { dayMenu } = useAgendaMenus()
+const groupMenu = (key: string) => (period.value === 'day' || period.value === 'week' ? dayMenu(key) : [])
 </script>
 
 <template>
@@ -211,7 +223,7 @@ const newDate = computed(() => (period.value === 'day' ? cursor.value : null))
         <ul class="list"><OccurrenceRow v-for="o in carried" :key="o.commitment.id + o.date" :occurrence="o" /></ul>
       </div>
 
-      <div v-for="g in groups" :key="g.key" class="tk__group">
+      <div v-for="g in groups" :key="g.key" v-context-menu="() => groupMenu(g.key)" class="tk__group">
         <h3 :class="{ today: g.isToday }">{{ g.title }}<span v-if="g.isToday" class="tk__today">oggi</span></h3>
         <ul class="list"><OccurrenceRow v-for="o in g.items" :key="o.commitment.id + o.date" :occurrence="o" :show-date="period === 'month' || period === 'year'" /></ul>
       </div>

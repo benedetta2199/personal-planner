@@ -9,6 +9,8 @@ import UiAlert from '@/core/ui/UiAlert.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiConfirmHost from '@/core/ui/UiConfirmHost.vue'
 import UiToastHost from '@/core/ui/UiToastHost.vue'
+import UiContextMenuHost from '@/core/ui/UiContextMenuHost.vue'
+import { closeContextMenu } from '@/core/ui/contextMenu'
 import { readJson, writeJson } from '@/core/utils/storage'
 import AppSidebar from './shell/AppSidebar.vue'
 import AppTabBar from './shell/AppTabBar.vue'
@@ -16,6 +18,8 @@ import AppUpdate from './shell/AppUpdate.vue'
 import AppSwipeHint from './shell/AppSwipeHint.vue'
 import AppThemeDialog from './shell/AppThemeDialog.vue'
 import AppRouteProgress from './shell/AppRouteProgress.vue'
+import AppShortcutsDialog from './shell/AppShortcutsDialog.vue'
+import { useGlobalShortcuts } from './shell/globalShortcuts'
 import { notifyDialogOpen } from '@/modules/notifications/dialog'
 import { listenToServiceWorker } from '@/modules/notifications/swMessages'
 import { useSyncStatus } from './shell/useSyncStatus'
@@ -87,6 +91,10 @@ const swipeHint = usePageSwipe(mainEl, pageEl)
 
 /** Pagine pubbliche (login): senza navigazione. */
 const isPublic = computed(() => !!route.meta.public)
+
+/** Scorciatoie da tastiera di tutta l'app (elenco con «?»); cambiando pagina si chiude il menu contestuale. */
+useGlobalShortcuts(() => auth.isAuthenticated && !isPublic.value)
+watch(() => route.fullPath, () => closeContextMenu())
 /** Modifiche rifiutate o non inviabili (senza rete basta l'indicatore). */
 const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && status.value.state === 'error')
 </script>
@@ -115,11 +123,13 @@ const showSyncAlert = computed(() => auth.isAuthenticated && !auth.dbError && st
     <AppTabBar class="shell__tabbar" />
     <AppSwipeHint :hint="swipeHint" />
     <AppThemeDialog />
+    <AppShortcutsDialog />
     <NotifyDialog v-if="notifyLoaded" />
   </div>
   <AppRouteProgress />
   <UiToastHost />
   <UiConfirmHost />
+  <UiContextMenuHost />
   <AppUpdate />
 </template>
 

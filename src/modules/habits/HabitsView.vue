@@ -10,6 +10,9 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import { addDaysTo, dayRange, fmtDayMonth, fmtLongDay, startOfWeek, todayDay, WEEKDAY_LETTERS, type IsoDay } from '@/core/utils/dates'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
+import { SEPARATOR, vContextMenu, type MenuEntries } from '@/core/ui/contextMenu'
+import { usePeriodShortcuts } from '@/core/ui/shortcuts'
+import { toast } from '@/core/ui/toast'
 import HabitDialog from './HabitDialog.vue'
 import { bestStreak, completionRate, frequencyLabel, isDueOn, isPeriodic, isScheduled, periodDone, periodLabel, streak, streakUnit, type Habit } from './domain'
 import { useHabitsStore } from './store'
@@ -56,13 +59,43 @@ const dialog = ref<{ open: boolean; habit: Habit | null }>({ open: false, habit:
 const edit = (habit: Habit | null) => (dialog.value = { open: true, habit })
 usePrimaryAction({ label: 'Nuova abitudine', run: () => edit(null) })
 useOpenFromQuery(() => edit(null))
+usePeriodShortcuts({
+  unit: 'Settimana',
+  prev: () => (weekStart.value = addDaysTo(weekStart.value, -7)),
+  next: () => (weekStart.value = addDaysTo(weekStart.value, 7)),
+  current: () => (weekStart.value = startOfWeek(today)),
+})
+
+function archive(h: Habit) {
+  store.setArchived(h.id, true)
+  toast({ message: `Abitudine archiviata: «${h.name}»`, action: { label: 'Annulla', run: () => store.setArchived(h.id, false) } })
+}
+/** Tasto destro (o pressione prolungata) su un'abitudine: oggi fatta o no, modifica, archivio, eliminazione con «Annulla». */
+function habitMenu(h: Habit): MenuEntries {
+  const done = store.isDone(h.id, today)
+  return [
+    { heading: `${h.emoji} ${h.name}` },
+    { label: done ? 'Oggi: segna come da fare' : 'Oggi: segna come fatta', icon: done ? 'refresh' : 'check', key: 'f', run: () => store.toggle(h.id, today) },
+    { label: 'Modifica', icon: 'edit', key: 'm', run: () => edit(h) },
+    { label: 'Mostra lo storico', icon: 'calendar', key: 's', run: () => (expanded.value = expanded.value === h.id ? null : h.id) },
+    { label: 'Archivia', icon: 'download', key: 'a', run: () => archive(h) },
+    SEPARATOR,
+    {
+      label: 'Elimina',
+      icon: 'trash',
+      danger: true,
+      run: () => toast({ message: `Abitudine eliminata: «${h.name}»`, icon: 'trash', action: { label: 'Annulla', run: store.remove(h.id) } }),
+    },
+  ]
+}
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`)
 </script>
 
 <template>
   <div class="hv">
+    <!-- Dentro l'agenda «Nuova abitudine» è il pulsante principale dell'intestazione (AgendaAddMenu): qui non si ripete. -->
     <UiPageHeader :title="props.embedded ? undefined : 'Abitudini'" subtitle="Piccole azioni ripetute: ogni giorno, in alcuni giorni o qualche volta al mese">
-      <UiButton variant="primary" icon="plus" @click="edit(null)">Nuova abitudine</UiButton>
+      <UiButton v-if="!props.embedded" variant="primary" icon="plus" @click="edit(null)">Nuova abitudine</UiButton>
     </UiPageHeader>
     <UiAlert v-if="store.saveFailed" tone="critical" title="Salvataggio non riuscito">Il browser non permette di salvare i dati: le ultime modifiche andranno perse alla chiusura.</UiAlert>
 
@@ -95,7 +128,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
           <span role="columnheader" class="tbl__stat">30 gg</span>
         </div>
         <template v-for="r in rows" :key="r.h.id">
-          <div class="tbl__row" role="row" :style="{ '--c': `var(${r.h.color})` }">
+          <div v-context-menu="() => habitMenu(r.h)" class="tbl__row" role="row" :style="{ '--c': `var(${r.h.color})` }">
             <span role="cell" class="tbl__name">
               <button type="button" class="tbl__expand" :aria-expanded="expanded === r.h.id" :aria-label="`Storico di ${r.h.name}`" @click="expanded = expanded === r.h.id ? null : r.h.id">
                 <UiIcon name="chevron" :size="14" :style="{ transform: expanded === r.h.id ? 'none' : 'rotate(-90deg)' }" />

@@ -14,6 +14,12 @@ export const useAgendaStore = defineStore('agenda', () => {
   /** Salvata nel database (tabelle commitments e commitment_completions), con una copia compressa nel browser. */
   const { state, saveFailed } = syncedState(agendaSync)
 
+  /**
+   * Giorno su cui è concentrata la vista aperta (il giorno mostrato in «Oggi», quello scelto nel calendario):
+   * «+ Aggiungi», il «+» della barra mobile e il tasto N creano lì task ed eventi. `null` = oggi.
+   */
+  const focusDay = ref<IsoDay | null>(null)
+
   /** Data di oggi, aggiornata quando la scheda torna visibile (es. il giorno dopo). */
   const today = ref(todayDay())
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => (today.value = todayDay()))
@@ -95,19 +101,27 @@ export const useAgendaStore = defineStore('agenda', () => {
     return buildIcs(state.value.commitments, state.value.completions, today.value)
   }
 
-  /** Finestra di inserimento/modifica, condivisa da tutte le viste dell'agenda. */
-  const editor = reactive<{ open: boolean; commitment: Commitment | null; template: CommitmentTemplate | null; date: IsoDay | null; kind: CommitmentKind }>({
+  /**
+   * Finestra di inserimento/modifica, condivisa da tutte le viste dell'agenda.
+   * `copy`: nuovo impegno compilato come un altro («Duplica»); si salva come nuovo.
+   */
+  const editor = reactive<{ open: boolean; commitment: Commitment | null; copy: Commitment | null; template: CommitmentTemplate | null; date: IsoDay | null; kind: CommitmentKind }>({
     open: false,
     commitment: null,
+    copy: null,
     template: null,
     date: null,
     kind: 'task',
   })
-  function openEditor(opts: { commitment?: Commitment | null; template?: CommitmentTemplate | null; date?: IsoDay | null; kind?: CommitmentKind } = {}) {
+  function openEditor(
+    opts: { commitment?: Commitment | null; copy?: Commitment | null; template?: CommitmentTemplate | null; date?: IsoDay | null; kind?: CommitmentKind } = {},
+  ) {
     editor.commitment = opts.commitment ?? null
+    editor.copy = opts.copy ?? null
     editor.template = opts.template ?? null
     editor.date = opts.date ?? null
-    editor.kind = opts.commitment ? kindOf(opts.commitment) : (opts.kind ?? 'task')
+    const from = opts.commitment ?? opts.copy
+    editor.kind = from ? kindOf(from) : (opts.kind ?? 'task')
     editor.open = true
   }
   const closeEditor = () => (editor.open = false)
@@ -116,6 +130,7 @@ export const useAgendaStore = defineStore('agenda', () => {
     state,
     saveFailed,
     today,
+    focusDay,
     commitments,
     byId,
     add,

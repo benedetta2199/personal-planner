@@ -35,8 +35,14 @@ const firstLoad = computed(() => {
   return awaitingFirstLoad(...(name === 'goals' ? ['goals'] : name === 'habits' ? ['habits'] : ['agenda', 'journal']))
 })
 
-/** «+» su mobile: apre tutte le scelte. Le viste con un'azione propria (Oggi, Calendario) la sostituiscono. */
-usePrimaryAction(() => ({ label: 'Aggiungi', menu: items.value }))
+/**
+ * «+» su mobile e tasto N: tutte le scelte, nel giorno su cui è concentrata la vista (Oggi, Calendario).
+ * Obiettivi e Abitudini lo sostituiscono con il loro «nuovo».
+ */
+usePrimaryAction(() => ({
+  label: store.focusDay && store.focusDay !== store.today ? `Aggiungi · ${fmtLongDay(store.focusDay)}` : 'Aggiungi',
+  menu: items.value,
+}))
 </script>
 
 <template>

@@ -65,7 +65,8 @@ watch(
   (open) => {
     if (!open) return
     confirmDelete.value = false
-    const c = ed.commitment
+    // «Duplica»: si parte da tutti i dati dell'originale, ma si salva come nuovo impegno.
+    const c = ed.commitment ?? ed.copy
     const t = ed.template
     form.kind = ed.kind
     form.title = c?.title ?? t?.title ?? ''

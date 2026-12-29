@@ -1,15 +1,18 @@
 <script setup lang="ts">
 /**
  * Evento di un altro calendario Google, in sola lettura: ora (o «Tutto il giorno»), titolo, calendario e luogo.
- * Si modifica su Google Calendar: il titolo apre l'evento lì.
+ * Si modifica su Google Calendar: il titolo (o il menu contestuale) apre l'evento lì.
  */
 import { computed } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { fmtShortDay, type IsoDay } from '@/core/utils/dates'
 import { safeUrl } from '@/core/utils/url'
 import type { GoogleEvent } from '../domain/gcal'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
+import { vContextMenu } from '@/core/ui/contextMenu'
 
 const props = defineProps<{ event: GoogleEvent; day: IsoDay }>()
+const { googleMenu } = useAgendaMenus()
 const e = computed(() => props.event)
 const multiDay = computed(() => e.value.end > e.value.start)
 /** Solo http/https: il link viene da Google, ma un `javascript:` non deve mai finire in un href. */
@@ -26,7 +29,7 @@ const when = computed(() => {
 </script>
 
 <template>
-  <li class="ge" :style="{ '--c': e.color }">
+  <li v-context-menu="() => googleMenu(event, day)" class="ge" :style="{ '--c': e.color }">
     <span class="ge__bar" aria-hidden="true" />
     <span class="ge__time num">{{ when }}</span>
     <div class="ge__body">

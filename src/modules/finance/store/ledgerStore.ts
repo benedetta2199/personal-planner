@@ -54,6 +54,22 @@ export interface EntryPrefill {
   currency?: string
 }
 
+/** Nuova voce uguale a un movimento esistente («Duplica»): stessi conto, categoria, descrizione, importo e data. */
+export function prefillFrom(op: Operation): EntryPrefill {
+  return {
+    kind: op.kind,
+    expenseType: op.kind === 'expense' ? op.expenseType : undefined,
+    date: op.date,
+    account: op.account,
+    toAccount: op.kind === 'transfer' ? op.toAccount : undefined,
+    category: op.category,
+    subcategory: op.subcategory,
+    description: op.description,
+    amount: op.amount,
+    currency: op.currency,
+  }
+}
+
 export class LedgerError extends Error {}
 
 /**

@@ -20,6 +20,8 @@ import HomeSpark from './home/HomeSpark.vue'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { categoryOf } from '@/modules/agenda/domain/catalog'
 import { isEvent, type Occurrence } from '@/modules/agenda/domain/recurrence'
+import { useAgendaMenus } from '@/modules/agenda/composables/useAgendaMenus'
+import { vContextMenu } from '@/core/ui/contextMenu'
 import { ACTIVE_DAY_XP, XP } from '@/modules/agenda/domain/gamification'
 import GameCelebration from '@/modules/agenda/components/game/GameCelebration.vue'
 import WellbeingOverview from '@/modules/agenda/components/WellbeingOverview.vue'
@@ -91,6 +93,9 @@ function todoMeta(o: Occurrence): string {
   if (isEvent(o.commitment)) return o.end > today.value ? `Evento · fino al ${fmtDayMonth(o.end)}` : 'Evento'
   return categoryOf(o.commitment.category).label
 }
+/** Tasto destro (o pressione prolungata) su un impegno: le stesse azioni dell'agenda. */
+const { occurrenceMenu } = useAgendaMenus()
+
 function toggleTask(o: Occurrence) {
   const { id, title } = o.commitment
   if (o.status === 'done') return agenda.uncomplete(id, o.date)
@@ -390,7 +395,7 @@ const financeLinks: QuickLink[] = [
             <span class="cap__meta">{{ todoSummary }}</span>
           </div>
           <ul v-if="todayList.length" class="todos">
-            <li v-for="o in todayList" :key="`${o.commitment.id}-${o.date}`" class="todo" :class="`todo--${o.status}`">
+            <li v-for="o in todayList" :key="`${o.commitment.id}-${o.date}`" v-context-menu="() => occurrenceMenu(o, () => toggleTask(o))" class="todo" :class="`todo--${o.status}`">
               <button
                 v-if="!isEvent(o.commitment)"
                 type="button"
@@ -494,7 +499,7 @@ const financeLinks: QuickLink[] = [
           </li>
         </ol>
         <ul v-if="!waiting.agenda && nextList.length" class="events">
-          <li v-for="o in nextList" :key="`${o.commitment.id}-${o.date}`">
+          <li v-for="o in nextList" :key="`${o.commitment.id}-${o.date}`" v-context-menu="() => occurrenceMenu(o)">
             <RouterLink
               :to="{ name: 'agenda-today', query: { giorno: o.date } }"
               class="event"

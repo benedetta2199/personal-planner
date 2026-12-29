@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Elenco degli impegni e delle scadenze ricorrenti, raggruppati per categoria, con modelli pronti ed esportazione .ics. */
+/**
+ * Elenco degli impegni e delle scadenze ricorrenti, raggruppati per categoria, con modelli pronti ed esportazione .ics.
+ * Tasto destro su un impegno: fatto, modifica, duplica, pausa, elimina. «Scadenza da un modello» (menu Aggiungi) apre i modelli.
+ */
 import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
@@ -11,6 +14,9 @@ import { extraDays, isEvent, kindOf, recurrenceLabel, type Commitment, type Comm
 import { useAgendaStore } from '../store/agendaStore'
 import { useGoogleStore } from '../store/googleStore'
 import { PLANNER_CALENDAR } from '../domain/gcal'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
+import { vContextMenu } from '@/core/ui/contextMenu'
+import { useOpenFromQuery } from '@/core/ui/primaryAction'
 
 const store = useAgendaStore()
 const google = useGoogleStore()
@@ -31,6 +37,8 @@ const googleText = computed(() => {
 })
 const query = ref('')
 const showTemplates = ref(false)
+useOpenFromQuery(() => (showTemplates.value = true))
+const { commitmentMenu } = useAgendaMenus()
 const kind = ref<CommitmentKind | 'all'>('all')
 const KINDS = [
   { value: 'all' as const, label: 'Tutti' },
@@ -125,7 +133,7 @@ function download() {
     <section v-for="g in groups" :key="g.cat.id" class="panel">
       <h2 class="panel__title cm__cat"><span v-if="g.cat.emoji" class="cm__emoji" :style="{ background: `color-mix(in srgb, var(${g.cat.color}) 16%, transparent)` }">{{ g.cat.emoji }}</span>{{ g.cat.label }}</h2>
       <ul class="cm__list">
-        <li v-for="{ c, next, last } in g.items" :key="c.id" class="cm__item" :class="{ paused: c.paused }">
+        <li v-for="{ c, next, last } in g.items" :key="c.id" v-context-menu="() => commitmentMenu(c, { date: next })" class="cm__item" :class="{ paused: c.paused }">
           <div class="cm__main">
             <button type="button" class="cm__title" :title="c.title" @click="store.openEditor({ commitment: c })">
               <UiIcon v-if="isEvent(c)" name="calendar" :size="14" class="cm__evt" />{{ c.title }}

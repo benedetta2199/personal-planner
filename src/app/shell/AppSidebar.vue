@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Barra laterale (desktop e tablet): moduli con le loro sezioni, stato del salvataggio, uscita. */
+/** Barra laterale (desktop e tablet): moduli con le loro sezioni, stato del salvataggio, scorciatoie, notifiche, colori, uscita. */
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
@@ -7,6 +7,7 @@ import { readJson, writeJson } from '@/core/utils/storage'
 import { useMediaQuery } from '@/core/utils/useMediaQuery'
 import { openThemePicker } from '@/core/theme/theme'
 import { openNotifyDialog } from '@/modules/notifications/dialog'
+import { shortcutsHelpOpen } from '@/core/ui/shortcuts'
 import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
 import { modules, type AppModule } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
@@ -21,6 +22,7 @@ const route = useRoute()
 const agenda = useAgendaStore()
 const { status, chip, saveNow } = useSyncStatus()
 const logout = useLogout()
+const openShortcuts = () => (shortcutsHelpOpen.value = true)
 
 /**
  * Sottomenu dei moduli: aperto di default per il modulo in cui ci si trova;
@@ -119,6 +121,10 @@ const sectionBadge = (name: string) => (name === 'agenda-today' ? agenda.overdue
       <button v-if="chip" type="button" class="cloud" :class="`cloud--${chip.tone}`" :title="status.message ?? 'Salvataggio nel database di Agenda, Obiettivi, Abitudini e Diario'" @click="saveNow()">
         <span class="cloud__dot" aria-hidden="true" />
         <span class="cloud__text" role="status">{{ chip.text }}</span>
+      </button>
+      <button type="button" class="logout" title="Scorciatoie da tastiera (?)" aria-haspopup="dialog" aria-keyshortcuts="?" @click="openShortcuts">
+        <UiIcon name="keyboard" :size="16" />
+        <span class="logout__text">Scorciatoie</span>
       </button>
       <button type="button" class="logout" title="Notifiche e promemoria" aria-haspopup="dialog" @click="openNotifyDialog">
         <UiIcon name="bell" :size="16" />

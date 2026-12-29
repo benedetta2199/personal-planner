@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Riga movimento: icona della categoria, sotto la categoria e (per le uscite) la tipologia. */
+/**
+ * Riga movimento: icona della categoria, sotto la categoria e (per le uscite) la tipologia.
+ * Clic: apre la voce. Tasto destro o pressione prolungata: modifica, duplica (nuova voce già compilata), elimina con «Annulla».
+ */
 import { computed } from 'vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { formatMoney } from '@/core/utils/format'
@@ -8,10 +11,35 @@ import { useLedgerStore } from '../store/ledgerStore'
 import { categoryColor, plainName, tint } from '../presentation'
 import { categoryIcon } from '../categoryIcons'
 import CategoryIcon from './CategoryIcon.vue'
+import { SEPARATOR, vContextMenu, type MenuEntries } from '@/core/ui/contextMenu'
+import { toast } from '@/core/ui/toast'
+import { useFinanceStore } from '../store/financeStore'
 
 const props = defineProps<{ op: Operation }>()
-defineEmits<{ open: [op: Operation] }>()
+const emit = defineEmits<{ open: [op: Operation]; duplicate: [op: Operation] }>()
 const ledger = useLedgerStore()
+const finance = useFinanceStore()
+
+/** Le voci dimostrative si possono solo guardare (e duplicare come nuove). */
+function menu(): MenuEntries {
+  const op = props.op
+  const manual = ledger.isManual(op.id)
+  return [
+    { heading: op.description || op.subcategory || op.category || 'Movimento' },
+    { label: manual ? 'Modifica' : 'Dettagli', icon: manual ? 'edit' : 'info', key: 'm', run: () => emit('open', op) },
+    { label: 'Duplica', icon: 'copy', key: 'd', run: () => emit('duplicate', op) },
+    manual && SEPARATOR,
+    manual && { label: 'Elimina', icon: 'trash', danger: true, run: () => void remove(op) },
+  ]
+}
+async function remove(op: Operation) {
+  try {
+    const undo = await finance.deleteOperation(op)
+    toast({ message: 'Voce eliminata', icon: 'trash', action: { label: 'Annulla', run: undo } })
+  } catch (e) {
+    toast({ message: (e as Error).message, tone: 'warning' })
+  }
+}
 
 const TYPE_LABEL: Record<ExpenseType, string> = { necessary: 'Necessaria', additional: 'Desiderio', investment: 'Investimento' }
 
@@ -31,7 +59,7 @@ const amount = computed(() => {
 </script>
 
 <template>
-  <button type="button" class="tx" :style="op.kind === 'transfer' ? undefined : { '--cat': catColor }" @click="$emit('open', op)">
+  <button type="button" v-context-menu="menu" class="tx" :style="op.kind === 'transfer' ? undefined : { '--cat': catColor }" @click="emit('open', op)">
     <span
       class="tx__icon"
       :class="{ 'tx__icon--tr': op.kind === 'transfer' }"

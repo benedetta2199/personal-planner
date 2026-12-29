@@ -16,6 +16,7 @@ import TxRow from './TxRow.vue'
 import TxFilters from './TxFilters.vue'
 import TxFilterButton from './TxFilterButton.vue'
 import EntryDialog from './EntryDialog.vue'
+import { prefillFrom, type EntryPrefill } from '../store/ledgerStore'
 import InstrumentDialog from './InstrumentDialog.vue'
 
 const store = useFinanceStore()
@@ -116,8 +117,16 @@ const periodLabel = computed(() => {
 // ---- Modifica voce ---------------------------------------------------------
 const dialogOpen = ref(false)
 const selected = ref<Operation | null>(null)
+const prefill = ref<EntryPrefill | null>(null)
 function openOp(op: Operation) {
+  prefill.value = null
   selected.value = op
+  dialogOpen.value = true
+}
+/** «Duplica» dal menu contestuale: nuova voce già compilata come quella. */
+function duplicate(op: Operation) {
+  selected.value = null
+  prefill.value = prefillFrom(op)
   dialogOpen.value = true
 }
 const insOpen = ref(false)
@@ -193,7 +202,7 @@ function onSaved(op: Operation | null) {
           <span class="num" :class="g.net > 0 ? 'pos' : 'neg'">{{ netText(g.net) }}</span>
         </header>
         <ul>
-          <li v-for="op in g.ops" :key="op.id"><TxRow :op="op" @open="openOp" /></li>
+          <li v-for="op in g.ops" :key="op.id"><TxRow :op="op" @open="openOp" @duplicate="duplicate" /></li>
         </ul>
       </section>
     </div>
@@ -205,7 +214,7 @@ function onSaved(op: Operation | null) {
       </UiButton>
     </footer>
 
-    <EntryDialog :open="dialogOpen" :operation="selected" :default-date="today" @close="dialogOpen = false" @saved="onSaved" @needs-instrument="askInstrument" />
+    <EntryDialog :open="dialogOpen" :operation="selected" :default-date="today" :prefill="prefill" @close="dialogOpen = false" @saved="onSaved" @needs-instrument="askInstrument" />
     <InstrumentDialog :open="insOpen" :category="insCat" :subcategory="insSub" @close="insOpen = false" />
     <div v-if="toast" class="rt__toast" role="status">{{ toast }}</div>
   </section>

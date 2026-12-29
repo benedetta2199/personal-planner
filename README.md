@@ -185,6 +185,20 @@ al gesto «indietro» del telefono).
   e voci di bilancio mostrano «Annulla»: le funzioni `remove` degli store restituiscono il ripristino.
 - **Finestre con un modulo:** `UiDialog` con `guard` chiede conferma prima di chiudere (sfondo, Esc, X,
   trascinamento) se si è scritto qualcosa; i pulsanti della finestra chiudono senza chiedere.
+  Ctrl+Invio o Ctrl+S (⌘ sul Mac) salvano il modulo della finestra.
+- **Menu contestuali:** tasto destro, pressione prolungata con il dito o Maiusc+F10 su giorni del calendario,
+  task ed eventi, eventi Google, impegni, movimenti, obiettivi e abitudini (Maiusc + tasto destro lascia il menu
+  del browser). Un solo menu per l'app: `v-context-menu="() => voci"` da `src/core/ui/contextMenu.ts`,
+  disegnato da `UiContextMenuHost`; con elementi annidati vince il più interno. Le voci dell'agenda sono in
+  `modules/agenda/composables/useAgendaMenus.ts`.
+- **Scorciatoie da tastiera:** «?» (o «Scorciatoie» nella barra laterale) apre l'elenco di quelle attive nella
+  pagina. N aggiunge (l'azione del «+», con una lettera per ogni voce: N T nuovo task, N E evento…), G seguito da
+  una lettera porta a una pagina (G C calendario, G F finanze…), ← → (o K J) cambiano giorno, mese o periodo,
+  T torna a oggi, / cerca, Ctrl+S salva. Generali in `src/app/shell/globalShortcuts.ts`, quelle di pagina con
+  `useShortcuts` / `usePeriodShortcuts` da `src/core/ui/shortcuts.ts`. Tacciono mentre si scrive e con una
+  finestra aperta.
+- **«Aggiungi» nell'agenda:** il pulsante dell'intestazione, il «+» della barra mobile e N creano task ed eventi nel
+  giorno su cui è concentrata la vista (quello di «Oggi» o scelto nel calendario: `useAgendaFocusDay`).
 
 ## Aggiungere…
 
@@ -196,6 +210,9 @@ al gesto «indietro» del telefono).
   Con il campo `swipe` le sue pagine si sfogliano con il dito.
 - **uno swipe:** `useSwipe` (o `usePeriodSwipe` per cambiare periodo) da `src/core/gestures/swipe.ts`;
   la zona dichiara le direzioni che gestisce, le altre passano alla zona che la contiene.
+- **un menu contestuale:** `v-context-menu="() => [{ label, icon, run, key? }, SEPARATOR, …]"` (importa
+  `vContextMenu` da `src/core/ui/contextMenu.ts`); le voci si calcolano all'apertura, `cond && { … }` si salta.
+- **una scorciatoia:** `useShortcuts([{ keys: ['x'], label, run }])` nella vista; per il periodo `usePeriodShortcuts`.
 - **una palette:** un blocco `:root[data-theme='<id>']` in `themes.css` con gli stessi token degli
   altri, la voce in `THEMES` (`themes.ts`) e i suoi tre colori nella schermata d'avvio di `index.html`.
 - **un menu di pagina:** `UiTabNav` (primo livello con icone, `variant="secondary"` per le pagine

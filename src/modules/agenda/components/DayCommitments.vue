@@ -2,7 +2,8 @@
 /**
  * Impegni di un giorno: task, eventi (anche dei calendari Google) e abitudini, con quelli in ritardo se è oggi.
  * Sugli schermi larghi è un pannello della pagina del giorno; sul telefono (`bare`) è il contenuto del pannello dal basso
- * che si apre dal pulsante accanto al giorno.
+ * che si apre dal pulsante accanto al giorno, con i suoi pulsanti per aggiungere (la barra mobile resta coperta).
+ * Sugli schermi larghi si aggiunge da «+ Aggiungi» nell'intestazione, o con il tasto destro sul pannello.
  */
 import { computed, ref } from 'vue'
 import UiButton from '@/core/ui/UiButton.vue'
@@ -13,6 +14,8 @@ import GoogleEventRow from './GoogleEventRow.vue'
 import type { Occurrence } from '../domain/recurrence'
 import type { GoogleEvent } from '../domain/gcal'
 import { useAgendaStore } from '../store/agendaStore'
+import { useAgendaMenus } from '../composables/useAgendaMenus'
+import { vContextMenu } from '@/core/ui/contextMenu'
 import { useHabitsStore } from '@/modules/habits/store'
 import { periodLabel } from '@/modules/habits/domain'
 import type { DayAgenda } from '../composables/useDayAgenda'
@@ -20,6 +23,7 @@ import type { DayAgenda } from '../composables/useDayAgenda'
 const props = defineProps<{ date: IsoDay; day: DayAgenda; bare?: boolean }>()
 const agenda = useAgendaStore()
 const habits = useHabitsStore()
+const { dayMenu } = useAgendaMenus()
 
 type Row = { key: string; g: GoogleEvent; o?: undefined } | { key: string; o: Occurrence; g?: undefined }
 const rows = computed<Row[]>(() => [
@@ -32,15 +36,15 @@ const habitsOpen = ref(!!props.bare)
 </script>
 
 <template>
-  <component :is="bare ? 'div' : 'section'" class="dc" :class="{ panel: !bare, 'dc--bare': bare }">
+  <component :is="bare ? 'div' : 'section'" v-context-menu="() => dayMenu(date)" class="dc" :class="{ panel: !bare, 'dc--bare': bare }">
     <div class="dc__head" :class="{ panel__head: !bare }">
       <h2 v-if="!bare" class="panel__title">
         <UiIcon name="checkCircle" /> Impegni
         <span v-if="day.tasks.value.length" class="muted small num">{{ day.tasks.value.length - day.tasksOpen.value }}/{{ day.tasks.value.length }}</span>
       </h2>
-      <div class="row dc__add">
-        <UiButton size="sm" :variant="bare ? 'secondary' : 'ghost'" icon="plus" @click="agenda.openEditor({ date, kind: 'task' })">Task</UiButton>
-        <UiButton size="sm" :variant="bare ? 'secondary' : 'ghost'" icon="calendar" @click="agenda.openEditor({ date, kind: 'event' })">Evento</UiButton>
+      <div v-if="bare" class="row dc__add">
+        <UiButton size="sm" variant="secondary" icon="plus" @click="agenda.openEditor({ date, kind: 'task' })">Task</UiButton>
+        <UiButton size="sm" variant="secondary" icon="calendar" @click="agenda.openEditor({ date, kind: 'event' })">Evento</UiButton>
       </div>
     </div>
 

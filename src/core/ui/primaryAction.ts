@@ -1,6 +1,7 @@
 /**
  * Azione principale della pagina, eseguita dal pulsante «+» al centro della barra di navigazione su mobile.
  *
+ * Su computer la stessa azione parte con il tasto N (vedi app/shell/globalShortcuts.ts).
  * Ogni vista dichiara la propria con `usePrimaryAction(...)`; vale quella della vista più interna
  * (es. Obiettivi dentro il Planner). Un'azione può eseguire subito qualcosa (`run`) o aprire un
  * piccolo menu di scelte (`menu`). Senza azioni registrate il pulsante mostra il menu generale (App).
@@ -13,6 +14,8 @@ export interface PrimaryMenuItem {
   label: string
   icon: IconName
   run: () => void
+  /** Tasto che sceglie la voce quando il menu è aperto da tastiera (N, poi questo tasto). */
+  key?: string
 }
 
 export interface PrimaryAction {

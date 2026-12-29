@@ -14,6 +14,8 @@ import InstrumentDialog from '../components/InstrumentDialog.vue'
 import MonthInvestments from '../components/MonthInvestments.vue'
 import { FLOW_META } from '../presentation'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
+import { usePeriodShortcuts } from '@/core/ui/shortcuts'
+import { prefillFrom, type EntryPrefill } from '../store/ledgerStore'
 
 const store = useFinanceStore()
 const today = todayIso()
@@ -57,12 +59,21 @@ const outTotal = computed(() => s.value.expenses + s.value.investedViaExpenses)
 const dialogOpen = ref(false)
 const selected = ref<Operation | null>(null)
 const pickedDate = ref<string | null>(null)
+/** «Duplica» dal menu contestuale di un movimento: nuova voce già compilata come quella. */
+const prefill = ref<EntryPrefill | null>(null)
 const defaultDate = computed(() => pickedDate.value ?? (month.value === today.slice(0, 7) ? today : `${month.value}-01`))
 function add() {
   selected.value = null
   pickedDate.value = null
+  prefill.value = null
   dialogOpen.value = true
 }
+function duplicate(op: Operation) {
+  selected.value = null
+  prefill.value = prefillFrom(op)
+  dialogOpen.value = true
+}
+usePeriodShortcuts({ unit: 'Mese', prev: () => (month.value = shiftMonth(month.value, -1)), next: () => (month.value = shiftMonth(month.value, 1)), current: () => (month.value = today.slice(0, 7)) })
 /** Giorno selezionato nel calendario delle transazioni (se c'è). */
 const calendarDay = ref<string | null>(null)
 const dayFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -78,6 +89,7 @@ function addFromPanel() {
 /** Aggiunta da calendario: la voce nasce già con il giorno scelto. */
 function addOn(date: string) {
   selected.value = null
+  prefill.value = null
   pickedDate.value = date
   dialogOpen.value = true
 }
@@ -85,6 +97,7 @@ function addOn(date: string) {
 usePrimaryAction(() => ({ label: calendarDay.value ? `Aggiungi voce il ${calendarDayLabel.value}` : 'Aggiungi voce', run: addFromPanel }))
 useOpenFromQuery(add)
 function openOp(op: Operation) {
+  prefill.value = null
   selected.value = op
   dialogOpen.value = true
 }
@@ -219,11 +232,11 @@ function onSaved(op: Operation | null) {
           </UiButton>
           <UiButton v-else size="sm" icon="plus" aria-label="Aggiungi voce" title="Aggiungi voce" @click="addFromPanel" />
         </header>
-        <TransactionsPanel v-model:day="calendarDay" v-model:month="month" :dataset="store.dataset" :operations="ops" @open="openOp" @add="addOn" />
+        <TransactionsPanel v-model:day="calendarDay" v-model:month="month" :dataset="store.dataset" :operations="ops" @open="openOp" @duplicate="duplicate" @add="addOn" />
       </section>
     </div>
 
-    <EntryDialog :open="dialogOpen" :operation="selected" :default-date="defaultDate" @close="dialogOpen = false" @saved="onSaved" @needs-instrument="askInstrument" />
+    <EntryDialog :open="dialogOpen" :operation="selected" :default-date="defaultDate" :prefill="prefill" @close="dialogOpen = false" @saved="onSaved" @needs-instrument="askInstrument" />
     <InstrumentDialog :open="insOpen" :category="insCat" :subcategory="insSub" @close="insOpen = false" />
     <div v-if="toast" class="toast" role="status">{{ toast }}</div>
   </div>

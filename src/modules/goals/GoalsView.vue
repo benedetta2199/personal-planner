@@ -10,6 +10,8 @@ import UiIcon from '@/core/ui/UiIcon.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import { addDaysTo, daysBetween, fmtDayMonth, fmtFullDate, fmtShortDay, relativeDays, todayDay } from '@/core/utils/dates'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
+import { SEPARATOR, vContextMenu, type MenuEntries } from '@/core/ui/contextMenu'
+import { toast } from '@/core/ui/toast'
 import GoalDialog from './GoalDialog.vue'
 import SuggestionsPanel from './SuggestionsPanel.vue'
 import { areaOf, linkLabel, nextMilestone, safeUrl, type Goal, type GoalStatus } from './domain'
@@ -45,6 +47,25 @@ const edit = (goal: Goal | null) => (dialog.value = { open: true, goal, draft: n
 const customize = (draft: AutoRule) => (dialog.value = { open: true, goal: null, draft })
 usePrimaryAction({ label: 'Nuovo obiettivo', run: () => edit(null) })
 useOpenFromQuery(() => edit(null))
+
+/** Tasto destro (o pressione prolungata) su un obiettivo: le stesse azioni dei pulsanti, più l'eliminazione con «Annulla». */
+function goalMenu(g: Goal): MenuEntries {
+  return [
+    { heading: g.title },
+    { label: 'Modifica', icon: 'edit', key: 'm', run: () => edit(g) },
+    g.status === 'active' && { label: 'Raggiunto', icon: 'check', key: 'r', run: () => store.setStatus(g.id, 'done') },
+    g.status === 'active' && { label: 'Metti in pausa', icon: 'clock', key: 'p', run: () => store.setStatus(g.id, 'paused') },
+    g.status === 'paused' && { label: 'Riprendi', icon: 'refresh', key: 'p', run: () => store.setStatus(g.id, 'active') },
+    g.status === 'done' && { label: 'Riapri', icon: 'refresh', key: 'r', run: () => store.setStatus(g.id, 'active') },
+    SEPARATOR,
+    {
+      label: 'Elimina',
+      icon: 'trash',
+      danger: true,
+      run: () => toast({ message: `Obiettivo eliminato: «${g.title}»`, icon: 'trash', action: { label: 'Annulla', run: store.remove(g.id) } }),
+    },
+  ]
+}
 
 /** Card con i testi lunghi (motivazione, descrizione) aperti per intero. */
 const expanded = ref(new Set<string>())
@@ -139,8 +160,9 @@ const summaryText = (e: RuleEvaluation) => {
 
 <template>
   <div class="gv">
+    <!-- Dentro l'agenda «Nuovo obiettivo» è il pulsante principale dell'intestazione (AgendaAddMenu): qui non si ripete. -->
     <UiPageHeader :title="props.embedded ? undefined : 'Obiettivi'" subtitle="Mete a lungo termine, divise in tappe concrete">
-      <UiButton variant="primary" icon="plus" @click="edit(null)">Nuovo obiettivo</UiButton>
+      <UiButton v-if="!props.embedded" variant="primary" icon="plus" @click="edit(null)">Nuovo obiettivo</UiButton>
     </UiPageHeader>
     <UiAlert v-if="store.saveFailed" tone="critical" title="Salvataggio non riuscito">Il browser non permette di salvare i dati: le ultime modifiche andranno perse alla chiusura.</UiAlert>
 
@@ -163,7 +185,7 @@ const summaryText = (e: RuleEvaluation) => {
     </section>
 
     <div v-else class="gv__grid">
-      <article v-for="g in list" :key="g.id" class="goal" :class="`goal--${g.status}`" :style="{ '--c': `var(${areaOf(g.area).color})` }">
+      <article v-for="g in list" :key="g.id" v-context-menu="() => goalMenu(g)" class="goal" :class="`goal--${g.status}`" :style="{ '--c': `var(${areaOf(g.area).color})` }">
         <header class="goal__head">
           <span class="goal__emoji" aria-hidden="true">{{ areaOf(g.area).emoji }}</span>
           <div class="goal__title">

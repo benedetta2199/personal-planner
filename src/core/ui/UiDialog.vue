@@ -114,8 +114,21 @@ onBeforeUnmount(() => el.value?.open && el.value.close())
  */
 let keepOpen = false
 function onKeydownCapture(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'Enter' || e.key.toLowerCase() === 's')) return submitShortcut(e)
   if (e.key !== 'Escape') return
-  keepOpen = !!el.value?.querySelector('[data-reka-popper-content-wrapper], .cb__pop, .ms__pop, .ds__pop')
+  keepOpen = !!el.value?.querySelector('[data-reka-popper-content-wrapper], .cb__pop, .ms__pop, .ds__pop, .ctxm')
+}
+/**
+ * Ctrl+Invio o Ctrl+S (⌘ sul Mac): salva il modulo della finestra, come il suo pulsante principale.
+ * Senza un modulo Ctrl+S non fa nulla (invece di salvare la pagina web).
+ */
+function submitShortcut(e: KeyboardEvent) {
+  const form = el.value?.querySelector<HTMLFormElement>('form[id]')
+  if (form) {
+    e.preventDefault()
+    e.stopPropagation()
+    form.requestSubmit()
+  } else if (e.key.toLowerCase() === 's') e.preventDefault()
 }
 function onCancel() {
   if (keepOpen) {

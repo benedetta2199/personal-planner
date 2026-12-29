@@ -1,26 +1,25 @@
 <script setup lang="ts">
 /**
  * Barra di navigazione in basso (solo mobile), flottante e traslucida. Cinque posti uguali: Home,
- * moduli ai lati, «Aggiungi» al centro e «Altro» (salvataggi, esportazioni, uscita). Ogni pulsante ha
+ * moduli ai lati, «Aggiungi» al centro e «Altro» (salvataggio, backup, notifiche, colori, uscita). Ogni pulsante ha
  * la stessa struttura (icona dentro una pillola + etichetta), così la barra resta regolare; la pillola
  * chiara della pagina attiva scivola da una voce all'altra (anche quando si cambia pagina con lo swipe).
  */
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { useSlidingIndicator } from '@/core/ui/slidingIndicator'
-import { currentPrimaryAction, type PrimaryAction, type PrimaryMenuItem } from '@/core/ui/primaryAction'
-import { useAgendaStore } from '@/modules/agenda/store/agendaStore'
+import type { PrimaryMenuItem } from '@/core/ui/primaryAction'
 import { openThemePicker } from '@/core/theme/theme'
 import { openNotifyDialog } from '@/modules/notifications/dialog'
 import { prefersReducedMotion } from '@/core/gestures/motion'
 import { modules } from '../modules'
 import { useSyncStatus } from './useSyncStatus'
 import { useLogout } from './useLogout'
+import { usePageAddAction } from './quickAdd'
 
 const route = useRoute()
 const router = useRouter()
-const agenda = useAgendaStore()
 const { status, chip, line, saveNow } = useSyncStatus()
 const logout = useLogout()
 
@@ -31,27 +30,8 @@ const right = modules.slice(1)
 const nav = ref<HTMLElement | null>(null)
 const ind = useSlidingIndicator(nav, '.tb__item--on .tb__icon', () => route.fullPath)
 
-// ---- «Aggiungi» -------------------------------------------------------------
-const go = (name: string) => () => void router.push({ name, query: { nuovo: '1' } })
-function agendaNew(kind: 'task' | 'event') {
-  return () => {
-    if (!String(route.name ?? '').startsWith('agenda-')) void router.push({ name: kind === 'event' ? 'agenda-calendar' : 'agenda-today' })
-    agenda.openEditor({ kind })
-  }
-}
-/** Senza un'azione della pagina (es. Home): inserimento rapido in tutti i moduli. */
-const QUICK_ADD: PrimaryAction = {
-  label: 'Aggiungi',
-  menu: [
-    { label: 'Spesa o entrata', icon: 'wallet', run: go('finance-month') },
-    { label: 'Task', icon: 'checkCircle', run: agendaNew('task') },
-    { label: 'Evento', icon: 'calendar', run: agendaNew('event') },
-    { label: 'Obiettivo', icon: 'target', run: go('goals') },
-    { label: 'Abitudine', icon: 'repeat', run: go('habits') },
-    { label: 'Diario e benessere di oggi', icon: 'book', run: go('agenda-today') },
-  ],
-}
-const add = computed(() => currentPrimaryAction.value ?? QUICK_ADD)
+// ---- «Aggiungi»: azione della pagina o inserimento rapido (vedi quickAdd.ts) ----
+const add = usePageAddAction()
 
 /** Menu aperto: quello di «Aggiungi», quello di «Altro» o nessuno. */
 const open = ref<'add' | 'more' | null>(null)
@@ -70,16 +50,6 @@ function pick(item: PrimaryMenuItem) {
 }
 
 // ---- «Altro» ----------------------------------------------------------------
-function downloadCalendar() {
-  const blob = new Blob([agenda.exportIcs()], { type: 'text/calendar;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'scadenze.ics'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-  open.value = null
-}
 function goBackup() {
   open.value = null
   void router.push({ name: 'finance-manage-data' })
@@ -166,10 +136,6 @@ function topIfHere(path: string) {
         <button type="button" role="menuitem" class="tbm__item" :disabled="status.state === 'saving'" @click="saveNow()">
           <UiIcon name="refresh" :size="18" :class="{ spin: status.state === 'saving' }" />
           Salva ora
-        </button>
-        <button type="button" role="menuitem" class="tbm__item" :disabled="!agenda.state.commitments.length" @click="downloadCalendar">
-          <UiIcon name="download" :size="18" />
-          Esporta calendario (.ics)
         </button>
         <button type="button" role="menuitem" class="tbm__item" @click="goBackup">
           <UiIcon name="sheet" :size="18" />
