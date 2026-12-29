@@ -39,7 +39,8 @@ const pwa = VitePWA({
   },
   workbox: {
     navigateFallback: '/index.html',
-    navigateFallbackDenylist: [/^\/api\//],
+    // privacy.html: pagina statica per la schermata di consenso OAuth di Google, non una rotta dell'app.
+    navigateFallbackDenylist: [/^\/api\//, /^\/privacy\.html$/],
     globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
     cleanupOutdatedCaches: true,
     // Notifiche push: gestori di «push» e «notificationclick» (public/push-sw.js).

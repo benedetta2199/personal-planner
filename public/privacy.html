@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Privacy · Growth Planner</title>
+    <!-- Pagina statica richiesta dalla schermata di consenso OAuth di Google (Branding → Norme sulla privacy).
+         Niente script: la CSP di vercel.json consente solo stili inline. -->
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0; background: #efeee9; color: #1f2a28;
+        font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      }
+      main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+      h1 { color: #1b5c55; font-size: 1.75rem; line-height: 1.2; margin: 0 0 0.25rem; }
+      h2 { color: #1b5c55; font-size: 1.1rem; margin: 2rem 0 0.5rem; }
+      p, li { margin: 0 0 0.75rem; }
+      ul { padding-left: 1.25rem; }
+      .meta { color: #5d6b68; font-size: 0.9rem; margin-bottom: 2rem; }
+      a { color: #1b5c55; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Informativa sulla privacy</h1>
+      <p class="meta">Growth Planner · aggiornata il 29 dicembre 2026</p>
+
+      <p>
+        Growth Planner è un'applicazione personale: la usa solo chi l'ha realizzata, per organizzare finanze, agenda,
+        abitudini e obiettivi. Non è un servizio aperto al pubblico.
+      </p>
+
+      <h2>Dati trattati</h2>
+      <ul>
+        <li>I contenuti inseriti nell'app (impegni, movimenti, abitudini, obiettivi, note), salvati in un database Supabase.</li>
+        <li>
+          Con il collegamento all'account Google: gli eventi dei calendari (Google Calendar), i fogli di calcolo
+          (Google Sheets) e i file in Google Drive usati dall'app.
+        </li>
+        <li>Se attivate, le iscrizioni alle notifiche push dei propri dispositivi.</li>
+      </ul>
+
+      <h2>Uso dei dati Google</h2>
+      <p>
+        L'accesso all'account Google serve solo a far funzionare l'app per il suo proprietario: tenere gli impegni nel
+        calendario «Growth Planner», mostrare in sola lettura gli eventi degli altri calendari, leggere e scrivere i fogli
+        e i file delle finanze nel proprio Drive.
+      </p>
+      <p>
+        L'uso e il trasferimento ad altre applicazioni delle informazioni ricevute dalle API di Google rispettano le
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+        inclusi i requisiti di Limited Use.
+      </p>
+
+      <h2>Condivisione</h2>
+      <p>
+        I dati non vengono venduti, ceduti né condivisi con terzi, non sono usati per pubblicità e non vengono usati per
+        addestrare modelli di intelligenza artificiale. Restano tra l'account Google del proprietario, il suo database
+        Supabase e l'hosting dell'app (Vercel), solo per farla funzionare.
+      </p>
+
+      <h2>Revoca e cancellazione</h2>
+      <p>
+        L'accesso a Google si può revocare in ogni momento da
+        <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. I dati dell'app si
+        cancellano dall'app stessa o dal database Supabase.
+      </p>
+
+      <p><a href="/">← Torna all'app</a></p>
+    </main>
+  </body>
+</html>
