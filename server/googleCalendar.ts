@@ -124,6 +124,8 @@ interface ApiEvent {
   summary?: string
   location?: string
   htmlLink?: string
+  /** Colore scelto per il singolo evento («1»–«11»); se manca vale quello del calendario. */
+  colorId?: string
   start?: GoogleTime
   end?: GoogleTime
   attendees?: { self?: boolean; responseStatus?: string }[]
@@ -134,6 +136,15 @@ const calendarPath = (id: string) => `/calendars/${encodeURIComponent(id)}`
 /** Dati di Google che finiscono nell'interfaccia: solo link https e colori #rrggbb (vanno in un href e in uno stile). */
 const safeLink = (url: string | undefined) => (url && /^https:\/\/[^\s"'<>]+$/i.test(url) ? url : null)
 const safeColor = (color: string | undefined) => (color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#4285f4')
+/**
+ * Colori degli eventi come li mostra Google Calendar (Lavanda, Salvia, Uva, Fenicottero, Banana, Mandarino,
+ * Pavone, Grafite, Mirtillo, Basilico, Pomodoro). L'endpoint /colors dell'API restituisce ancora la vecchia
+ * tavolozza pastello, che non corrisponde a quella che si vede su Google: per questo sono scritti qui.
+ */
+export const EVENT_COLORS: Readonly<Record<string, string>> = {
+  '1': '#7986cb', '2': '#33b679', '3': '#8e24aa', '4': '#e67c73', '5': '#f6bf26', '6': '#f4511e',
+  '7': '#039be5', '8': '#616161', '9': '#3f51b5', '10': '#0b8043', '11': '#d50000',
+}
 const isPlannerCalendar = (c: CalendarListEntry) => (c.summary ?? '') === PLANNER_CALENDAR && c.accessRole === 'owner'
 
 /** Calendario del planner: quello esistente con il nome giusto, altrimenti lo crea. */
@@ -221,7 +232,7 @@ export async function readGoogleEvents(cal: GoogleCalendar, from: string, to: st
         out.push({
           id: `${c.id}:${ev.id}`,
           calendar: c.summaryOverride || c.summary || 'Google Calendar',
-          color: safeColor(c.backgroundColor),
+          color: (ev.colorId && EVENT_COLORS[ev.colorId]) || safeColor(c.backgroundColor),
           title: ev.summary?.trim() || '(senza titolo)',
           ...span,
           location: ev.location?.trim() || null,

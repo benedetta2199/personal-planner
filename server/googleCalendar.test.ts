@@ -3,7 +3,7 @@ import { GoogleCalendar, handleGoogleCalendar, syncPlannerCalendar } from './goo
 import { PLANNER_CALENDAR, plannerEvents, type PlannerEvent } from '../src/modules/agenda/domain/gcal'
 import type { Commitment } from '../src/modules/agenda/domain/recurrence'
 
-type Ev = { id: string; status?: string; summary?: string; start?: unknown; end?: unknown; htmlLink?: string; attendees?: unknown[]; extendedProperties?: { private?: Record<string, string> } }
+type Ev = { id: string; status?: string; summary?: string; start?: unknown; end?: unknown; htmlLink?: string; colorId?: string; attendees?: unknown[]; extendedProperties?: { private?: Record<string, string> } }
 
 /** Google Calendar finto, in memoria: calendari, eventi e le chiamate ricevute. */
 function fakeGoogle(opts: { calendars?: { id: string; summary: string; accessRole?: string; backgroundColor?: string; hidden?: boolean }[]; events?: Record<string, Ev[]>; status?: number; error?: string } = {}) {
@@ -144,6 +144,22 @@ describe('handleGoogleCalendar', () => {
       { title: 'Buono', link: 'https://calendar.google.com/x', color: '#4285f4' },
       { title: 'Cattivo', link: null, color: '#4285f4' },
     ])
+  })
+
+  it('usa il colore del singolo evento, altrimenti quello del calendario', async () => {
+    const g = fakeGoogle({
+      calendars: [{ id: 'me', summary: 'Me', accessRole: 'owner', backgroundColor: '#9fe1e7' }],
+      events: {
+        me: [
+          { id: '1', summary: 'Pomodoro', colorId: '11', start: { date: '2026-12-14' }, end: { date: '2026-12-15' } },
+          { id: '2', summary: 'Del calendario', start: { date: '2026-12-14' }, end: { date: '2026-12-15' } },
+          { id: '3', summary: 'Sconosciuto', colorId: '99', start: { date: '2026-12-14' }, end: { date: '2026-12-15' } },
+        ],
+      },
+    })
+    const res = await handleGoogleCalendar(ctx({ query: new URLSearchParams({ from: '2026-12-01', to: '2026-12-31' }) }), () => g.cal)
+    const events = (res.body as { events: { title: string; color: string }[] }).events
+    expect(Object.fromEntries(events.map((e) => [e.title, e.color]))).toEqual({ Pomodoro: '#d50000', 'Del calendario': '#9fe1e7', Sconosciuto: '#9fe1e7' })
   })
 
   it('rifiuta eventi malformati e intervalli non validi', async () => {
