@@ -9,6 +9,7 @@
  *  - un trasferimento è confrontato da entrambi i lati (uscita dal conto di origine,
  *    entrata nel conto di destinazione) e solo entro pochi giorni, mai a qualsiasi data.
  */
+import { isSavebackOp } from './calculations.js'
 import { normalizeKey, parseAmount, parseCurrency, parseDate } from './parsers.js'
 import type { ExpenseType, Operation } from './types.js'
 
@@ -829,7 +830,9 @@ export function reconcileStatements(operations: Operation[], statements: Stateme
     entry.rows.push(s)
   }
 
-  const allSides = ledgerSides(operations)
+  // I saveback (entrata «Saveback» + acquisto della stessa cifra) si compensano e non muovono denaro:
+  // gli estratti non li riportano tra i movimenti del conto, quindi non si confrontano.
+  const allSides = ledgerSides(operations.filter((op) => !isSavebackOp(op)))
   for (const [account, { rows, periods }] of byAccount) {
     const coverage = mergePeriods([...periods.values()])
     // Candidati: movimenti nei periodi coperti o vicini a una riga (anche di interessi), con NEAR_DAYS giorni di margine.

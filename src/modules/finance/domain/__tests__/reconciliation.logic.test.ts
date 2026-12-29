@@ -63,6 +63,16 @@ describe('abbinamento uno a uno (stesso importo)', () => {
     expect(item.sides[0].op.description).toBe('Netflix')
   })
 
+  it('ignora le voci di un saveback (assenti dagli estratti)', () => {
+    const ops = [
+      op({ kind: 'expense', date: d(10), amount: 150 }),
+      op({ kind: 'income', id: 'Entrate:m-sb-abc-in', date: d(10), amount: 500, category: 'Saveback' }),
+      op({ kind: 'expense', id: 'Uscite:m-sb-abc', date: d(10), amount: 500, expenseType: 'investment' }),
+    ]
+    expect(statuses(reconcileStatements(ops, [row({ date: d(9), amount: 80 }), row({ date: d(10), amount: 150 }), row({ date: d(11), amount: 90 })])))
+      .toEqual(['missing_in_general', 'missing_in_general', 'matched'])
+  })
+
   it('non abbina versi o valute diversi', () => {
     const ops = [op({ kind: 'income', date: d(10), amount: 150 }), op({ kind: 'expense', date: d(10), amount: 150, currency: 'USD' })]
     expect(statuses(reconcileStatements(ops, [row({ date: d(10), amount: 150 })]))).toEqual(['missing_in_general', 'missing_in_statement', 'missing_in_statement'])
