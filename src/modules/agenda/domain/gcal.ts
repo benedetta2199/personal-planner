@@ -48,8 +48,8 @@ export function plannerEvents(commitments: Commitment[], completions: Completion
     const cat = categoryOf(c.category)
     out.push({
       key: c.id,
-      summary: `${cat.emoji} ${c.title}`,
-      description: [c.notes?.trim(), `${isEvent(c) ? 'Evento' : 'Task'} · ${cat.label} · dal Growth Planner`].filter(Boolean).join('\n\n'),
+      summary: cat.emoji ? `${cat.emoji} ${c.title}` : c.title,
+      description: [c.notes?.trim(), [isEvent(c) ? 'Evento' : 'Task', cat.id ? cat.label : '', 'dal Growth Planner'].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n'),
       start,
       end: addDaysTo(start, 1 + extraDays(c)),
       rrule: fixed ? rrule(c) : null,

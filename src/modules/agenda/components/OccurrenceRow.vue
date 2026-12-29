@@ -112,7 +112,7 @@ const badge = computed(() => {
       >
         <UiIcon v-if="done" name="check" :size="14" />
       </button>
-      <span class="occ__emoji" :style="{ background: `color-mix(in srgb, var(${cat.color}) 16%, transparent)` }" aria-hidden="true">{{ cat.emoji }}</span>
+      <span v-if="cat.emoji" class="occ__emoji" :style="{ background: `color-mix(in srgb, var(${cat.color}) 16%, transparent)` }" aria-hidden="true">{{ cat.emoji }}</span>
       <div class="occ__body">
         <button type="button" class="occ__title" :title="c.title" @click="store.openEditor({ commitment: c })">{{ c.title }}</button>
         <span class="occ__meta muted small">

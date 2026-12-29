@@ -5,7 +5,7 @@ import UiButton from '@/core/ui/UiButton.vue'
 import UiEmpty from '@/core/ui/UiEmpty.vue'
 import UiIcon from '@/core/ui/UiIcon.vue'
 import { addDaysTo, daysBetween, fmtFullDate, relativeDays } from '@/core/utils/dates'
-import { CATEGORIES, TEMPLATES, categoryOf, remindLabel, type CommitmentTemplate } from '../domain/catalog'
+import { CATEGORIES, NO_CATEGORY, TEMPLATES, categoryOf, remindLabel, type CommitmentTemplate } from '../domain/catalog'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
 import { extraDays, isEvent, kindOf, recurrenceLabel, type Commitment, type CommitmentKind } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
@@ -42,7 +42,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const groups = computed(() => {
   const q = norm(query.value.trim())
   const list = store.commitments.filter((c) => (kind.value === 'all' || kindOf(c) === kind.value) && (!q || norm(`${c.title} ${c.notes ?? ''}`).includes(q)))
-  return CATEGORIES.map((cat) => ({
+  return [NO_CATEGORY, ...CATEGORIES].map((cat) => ({
     cat,
     items: list
       .filter((c) => categoryOf(c.category).id === cat.id)
@@ -123,7 +123,7 @@ function download() {
     </section>
 
     <section v-for="g in groups" :key="g.cat.id" class="panel">
-      <h2 class="panel__title cm__cat"><span class="cm__emoji" :style="{ background: `color-mix(in srgb, var(${g.cat.color}) 16%, transparent)` }">{{ g.cat.emoji }}</span>{{ g.cat.label }}</h2>
+      <h2 class="panel__title cm__cat"><span v-if="g.cat.emoji" class="cm__emoji" :style="{ background: `color-mix(in srgb, var(${g.cat.color}) 16%, transparent)` }">{{ g.cat.emoji }}</span>{{ g.cat.label }}</h2>
       <ul class="cm__list">
         <li v-for="{ c, next, last } in g.items" :key="c.id" class="cm__item" :class="{ paused: c.paused }">
           <div class="cm__main">

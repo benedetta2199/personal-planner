@@ -1,18 +1,19 @@
 <script setup lang="ts">
 /**
- * Inserimento e modifica di un task o di un evento: titolo, categoria, data (o intervallo di date
- * per gli eventi su più giorni), cadenza, modo di calcolo (date fisse / dal completamento), preavviso e note.
+ * Inserimento e modifica di un task o di un evento. In vista minima solo nome e data (o intervallo di
+ * date per gli eventi su più giorni); «Altre opzioni», chiusa di default per un nuovo impegno, raccoglie
+ * categoria (facoltativa), cadenza, modo di calcolo (date fisse / dal completamento), preavviso e note.
  */
 import { computed, reactive, ref, watch } from 'vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiSegmented from '@/core/ui/UiSegmented.vue'
-import UiCombobox, { type ComboOption } from '@/core/ui/UiCombobox.vue'
 import UiDatePicker from '@/core/ui/UiDatePicker.vue'
+import UiIcon from '@/core/ui/UiIcon.vue'
 import { toast } from '@/core/ui/toast'
 import { addDaysTo, daysBetween, fmtShortDay, isoWeekday, WEEKDAY_SHORT } from '@/core/utils/dates'
-import { CATEGORIES, REMIND_OPTIONS, remindLabel } from '../domain/catalog'
+import { CATEGORIES, categoryOf, REMIND_OPTIONS, remindLabel } from '../domain/catalog'
 import { isValidDay, previewDates, recurrenceLabel, UNIT_LABEL, type CommitmentKind, type RepeatUnit, type ScheduleMode } from '../domain/recurrence'
 import { useAgendaStore } from '../store/agendaStore'
 
@@ -40,7 +41,8 @@ const PRESETS: { id: string; label: string; unit: RepeatUnit; every: number }[] 
 const form = reactive({
   kind: 'task' as CommitmentKind,
   title: '',
-  category: 'casa',
+  /** Vuota = senza categoria (il default). */
+  category: '',
   start: store.today,
   /** Solo eventi: ultimo giorno (vuoto = evento di un giorno). */
   end: '',
@@ -54,6 +56,9 @@ const form = reactive({
 })
 const custom = ref(false)
 const confirmDelete = ref(false)
+/** «Altre opzioni» aperta. */
+const more = ref(false)
+const DEFAULT_REMIND = 7
 
 watch(
   () => ed.open,
@@ -64,17 +69,19 @@ watch(
     const t = ed.template
     form.kind = ed.kind
     form.title = c?.title ?? t?.title ?? ''
-    form.category = c?.category ?? t?.category ?? 'casa'
+    form.category = c?.category ?? t?.category ?? ''
     form.start = c?.start ?? ed.date ?? store.today
     form.end = c?.end ?? ''
     form.unit = c?.repeat.unit ?? t?.repeat.unit ?? 'none'
     form.every = c?.repeat.every ?? t?.repeat.every ?? 1
     form.weekdays = [...(c?.repeat.weekdays ?? [])]
     form.mode = c?.mode ?? t?.mode ?? 'fixed'
-    form.remindDays = c?.remindDays ?? t?.remindDays ?? 7
+    form.remindDays = c?.remindDays ?? t?.remindDays ?? DEFAULT_REMIND
     form.notes = c?.notes ?? t?.notes ?? ''
     form.until = c?.until ?? ''
     custom.value = !PRESETS.some((p) => p.unit === form.unit && p.every === form.every)
+    // Nuovo impegno: chiusa. In modifica (o da un modello) si apre se c'è già qualcosa oltre nome e data.
+    more.value = !!(form.category || form.unit !== 'none' || form.notes || form.until || form.remindDays !== DEFAULT_REMIND)
   },
   { immediate: true },
 )
@@ -98,7 +105,6 @@ function toggleWeekday(d: number) {
 }
 const activeWeekdays = computed(() => (form.weekdays.length ? form.weekdays : isValidDay(form.start) ? [isoWeekday(form.start)] : []))
 
-const catOptions: ComboOption[] = CATEGORIES.map((c) => ({ value: c.id, label: c.label, emoji: c.emoji }))
 const isEvent = computed(() => form.kind === 'event')
 const repeating = computed(() => form.unit !== 'none')
 /** «Dal completamento» ha senso per i task con cadenze lunghe, non per eventi, attività quotidiane o su più giorni della settimana. */
@@ -109,6 +115,16 @@ const endBeforeStart = computed(() => isEvent.value && !!form.end && form.end < 
 const valid = computed(() => !!form.title.trim() && isValidDay(form.start) && (!form.until || form.until >= form.start) && !endBeforeStart.value)
 /** Giorni in più dell'evento, per mostrare le anteprime come intervalli. */
 const span = computed(() => (isEvent.value && form.end && form.end > form.start ? daysBetween(form.start, form.end) : 0))
+/** Riepilogo delle opzioni extra, visibile con «Altre opzioni» chiusa. */
+const extrasSummary = computed(() => {
+  const cat = categoryOf(form.category)
+  return [
+    cat.id ? `${cat.emoji} ${cat.label}` : '',
+    repeating.value ? recurrenceLabel(repeat.value, form.start) : '',
+    remindLabel(form.remindDays),
+    form.notes.trim() ? 'note' : '',
+  ].filter(Boolean).join(' · ')
+})
 const preview = computed(() => (valid.value ? previewDates({ start: form.start, repeat: repeat.value, mode: effectiveMode.value }, 5) : []))
 const previewLabel = (d: string) => {
   const year = (x: string) => (x.slice(0, 4) !== store.today.slice(0, 4) ? ` ${x.slice(0, 4)}` : '')
@@ -169,11 +185,6 @@ function remove() {
         />
       </label>
 
-      <div class="cf__field">
-        <span>Categoria</span>
-        <UiCombobox v-model="form.category" :options="catOptions" label="Categoria" />
-      </div>
-
       <div v-if="isEvent" class="cf__grid">
         <div class="cf__field">
           <span>Dal</span>
@@ -190,63 +201,80 @@ function remove() {
       </div>
       <UiAlert v-if="endBeforeStart" tone="warning">L'ultimo giorno è precedente al primo.</UiAlert>
 
-      <fieldset class="cf__set">
-        <legend>Si ripete</legend>
-        <div class="cf__chips">
-          <button v-for="p in PRESETS" :key="p.id" type="button" class="chip" :class="{ on: presetId === p.id }" :aria-pressed="presetId === p.id" @click="pickPreset(p.id)">{{ p.label }}</button>
-          <button type="button" class="chip" :class="{ on: presetId === 'custom' }" :aria-pressed="presetId === 'custom'" @click="pickPreset('custom')">Personalizzata…</button>
-        </div>
-        <div v-if="presetId === 'custom'" class="cf__custom">
-          <span>Ogni</span>
-          <input v-model.number="form.every" class="input cf__num num" type="number" min="1" max="365" aria-label="Intervallo" />
-          <select v-model="form.unit" class="input" aria-label="Unità">
-            <option v-for="(l, u) in UNIT_LABEL" :key="u" :value="u">{{ form.every === 1 ? l[0] : l[1] }}</option>
-          </select>
-        </div>
-        <div v-if="form.unit === 'week'" class="cf__days" role="group" aria-label="Giorni della settimana">
-          <button v-for="(d, i) in WEEKDAY_SHORT" :key="d" type="button" class="day" :class="{ on: activeWeekdays.includes(i + 1) }" :aria-pressed="activeWeekdays.includes(i + 1)" @click="toggleWeekday(i + 1)">{{ d }}</button>
-        </div>
-      </fieldset>
+      <div class="cf__more" :class="{ open: more }">
+        <button type="button" class="cf__toggle" :aria-expanded="more" aria-controls="cf-extra" @click="more = !more">
+          <UiIcon name="chevron" :size="16" class="cf__chev" />
+          <span class="cf__toggle-label">Altre opzioni</span>
+          <span v-if="!more" class="muted small cf__sum">{{ extrasSummary }}</span>
+        </button>
+        <div v-show="more" id="cf-extra" class="cf__extra">
+          <fieldset class="cf__set">
+            <legend>Categoria <em class="muted">(facoltativa)</em></legend>
+            <div class="cf__chips">
+              <button type="button" class="chip" :class="{ on: !form.category }" :aria-pressed="!form.category" @click="form.category = ''">Nessuna</button>
+              <button v-for="cat in CATEGORIES" :key="cat.id" type="button" class="chip" :class="{ on: form.category === cat.id }" :aria-pressed="form.category === cat.id" @click="form.category = cat.id">{{ cat.emoji }} {{ cat.label }}</button>
+            </div>
+          </fieldset>
 
-      <fieldset v-if="modeAllowed" class="cf__set">
-        <legend>Come si calcola la scadenza successiva</legend>
-        <div class="cf__modes">
-          <label class="mode" :class="{ on: form.mode === 'fixed' }">
-            <input v-model="form.mode" type="radio" value="fixed" class="sr-only" />
-            <strong>Date fisse</strong>
-            <span>Sempre alla stessa data (es. bollo, assicurazione, revisione).</span>
+          <fieldset class="cf__set">
+            <legend>Si ripete</legend>
+            <div class="cf__chips">
+              <button v-for="p in PRESETS" :key="p.id" type="button" class="chip" :class="{ on: presetId === p.id }" :aria-pressed="presetId === p.id" @click="pickPreset(p.id)">{{ p.label }}</button>
+              <button type="button" class="chip" :class="{ on: presetId === 'custom' }" :aria-pressed="presetId === 'custom'" @click="pickPreset('custom')">Personalizzata…</button>
+            </div>
+            <div v-if="presetId === 'custom'" class="cf__custom">
+              <span>Ogni</span>
+              <input v-model.number="form.every" class="input cf__num num" type="number" min="1" max="365" aria-label="Intervallo" />
+              <select v-model="form.unit" class="input" aria-label="Unità">
+                <option v-for="(l, u) in UNIT_LABEL" :key="u" :value="u">{{ form.every === 1 ? l[0] : l[1] }}</option>
+              </select>
+            </div>
+            <div v-if="form.unit === 'week'" class="cf__days" role="group" aria-label="Giorni della settimana">
+              <button v-for="(d, i) in WEEKDAY_SHORT" :key="d" type="button" class="day" :class="{ on: activeWeekdays.includes(i + 1) }" :aria-pressed="activeWeekdays.includes(i + 1)" @click="toggleWeekday(i + 1)">{{ d }}</button>
+            </div>
+          </fieldset>
+
+          <fieldset v-if="modeAllowed" class="cf__set">
+            <legend>Come si calcola la scadenza successiva</legend>
+            <div class="cf__modes">
+              <label class="mode" :class="{ on: form.mode === 'fixed' }">
+                <input v-model="form.mode" type="radio" value="fixed" class="sr-only" />
+                <strong>Date fisse</strong>
+                <span>Sempre alla stessa data (es. bollo, assicurazione, revisione).</span>
+              </label>
+              <label class="mode" :class="{ on: form.mode === 'afterDone' }">
+                <input v-model="form.mode" type="radio" value="afterDone" class="sr-only" />
+                <strong>Dal completamento</strong>
+                <span>Conta dal giorno in cui l'hai fatto (es. filtri, tagliando).</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="cf__grid">
+            <label class="cf__field">
+              <span>Avvisami</span>
+              <select v-model.number="form.remindDays" class="input">
+                <option v-for="n in REMIND_OPTIONS" :key="n" :value="n">{{ remindLabel(n) }}</option>
+              </select>
+            </label>
+            <div v-if="repeating" class="cf__field">
+              <span>Fino al <em class="muted">(facoltativo)</em></span>
+              <UiDatePicker v-model="form.until" label="Ultima scadenza" :shortcuts="false" />
+            </div>
+          </div>
+
+          <label class="cf__field">
+            <span>Note</span>
+            <textarea v-model="form.notes" class="input" rows="2" maxlength="1000" placeholder="Officina, costo, codice filtro…" />
           </label>
-          <label class="mode" :class="{ on: form.mode === 'afterDone' }">
-            <input v-model="form.mode" type="radio" value="afterDone" class="sr-only" />
-            <strong>Dal completamento</strong>
-            <span>Conta dal giorno in cui l'hai fatto (es. filtri, tagliando).</span>
-          </label>
+
+          <div v-if="preview.length" class="cf__preview">
+            <p class="muted small">{{ recurrenceLabel(repeat, form.start) }}<template v-if="effectiveMode === 'afterDone'"> · date stimate, si aggiornano quando segni «fatto»</template></p>
+            <ul>
+              <li v-for="d in preview" :key="d">{{ previewLabel(d) }}</li>
+            </ul>
+          </div>
         </div>
-      </fieldset>
-
-      <div class="cf__grid">
-        <label class="cf__field">
-          <span>Avvisami</span>
-          <select v-model.number="form.remindDays" class="input">
-            <option v-for="n in REMIND_OPTIONS" :key="n" :value="n">{{ remindLabel(n) }}</option>
-          </select>
-        </label>
-        <div v-if="repeating" class="cf__field">
-          <span>Fino al <em class="muted">(facoltativo)</em></span>
-          <UiDatePicker v-model="form.until" label="Ultima scadenza" :shortcuts="false" />
-        </div>
-      </div>
-
-      <label class="cf__field">
-        <span>Note</span>
-        <textarea v-model="form.notes" class="input" rows="2" maxlength="1000" placeholder="Officina, costo, codice filtro…" />
-      </label>
-
-      <div v-if="preview.length" class="cf__preview">
-        <p class="muted small">{{ recurrenceLabel(repeat, form.start) }}<template v-if="effectiveMode === 'afterDone'"> · date stimate, si aggiornano quando segni «fatto»</template></p>
-        <ul>
-          <li v-for="d in preview" :key="d">{{ previewLabel(d) }}</li>
-        </ul>
       </div>
       <UiAlert v-if="form.until && form.until < form.start" tone="warning">La data di fine è precedente alla prima scadenza.</UiAlert>
     </form>
@@ -269,6 +297,18 @@ function remove() {
 .cf__half { max-width: calc(50% - 6px); }
 .cf__set { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cf__set legend { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 6px; padding: 0; }
+.cf__set legend em { font-style: normal; }
+.cf__more { border-top: 1px solid var(--border); padding-top: 4px; }
+.cf__toggle {
+  all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 8px 2px; cursor: pointer; font-size: 0.88rem; font-weight: 500; color: var(--text-primary); border-radius: 10px;
+}
+.cf__toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cf__chev { flex: none; transform: rotate(-90deg); transition: transform 0.15s ease; color: var(--text-secondary); }
+.cf__more.open .cf__chev { transform: none; }
+.cf__toggle-label { flex: none; }
+.cf__sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf__extra { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
 .cf__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 0.84rem; cursor: pointer; }
 .chip:hover { background: var(--surface-2); }

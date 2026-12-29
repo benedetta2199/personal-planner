@@ -26,6 +26,15 @@ describe('plannerEvents', () => {
     expect(isPlannerEvent(e)).toBe(true)
   })
 
+  it('senza categoria: niente emoji né etichetta di categoria', () => {
+    const [e] = plannerEvents([make({ category: '' })], [], '2026-12-14')
+    expect(e.summary).toBe('Bollo auto')
+    expect(e.description).toBe('Task · dal Growth Planner')
+    const [withCat] = plannerEvents([make({ category: 'casa' })], [], '2026-12-14')
+    expect(withCat.summary).toBe('🏠 Bollo auto')
+    expect(withCat.description).toBe('Task · Casa · dal Growth Planner')
+  })
+
   it('evento su più giorni: la fine è il giorno dopo l’ultimo', () => {
     const [e] = plannerEvents([make({ kind: 'event', start: '2027-03-01', end: '2027-03-03', repeat: { unit: 'none', every: 1 } })], [], '2026-12-14')
     expect(e.end).toBe('2027-03-04')

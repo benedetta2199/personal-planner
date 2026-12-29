@@ -62,9 +62,9 @@ export function buildIcs(commitments: Commitment[], completions: Completion[], t
       `DTSTART;VALUE=DATE:${compact(start)}`,
       // DTEND è esclusivo: il giorno dopo l'ultimo.
       `DTEND;VALUE=DATE:${compact(addDaysTo(start, 1 + extraDays(c)))}`,
-      `SUMMARY:${escapeText(`${cat.emoji} ${c.title}`)}`,
-      `CATEGORIES:${escapeText(cat.label)}`,
+      `SUMMARY:${escapeText(cat.emoji ? `${cat.emoji} ${c.title}` : c.title)}`,
     )
+    if (cat.id) lines.push(`CATEGORIES:${escapeText(cat.label)}`)
     const rule = fixed ? rrule(c) : null
     if (rule) lines.push(`RRULE:${rule}`)
     if (c.notes) lines.push(`DESCRIPTION:${escapeText(c.notes)}`)

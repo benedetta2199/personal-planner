@@ -23,7 +23,7 @@ import {
 import { usePrimaryAction } from '@/core/ui/primaryAction'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
 import GoogleEventRow from '../components/GoogleEventRow.vue'
-import { categoryOf, CATEGORIES } from '../domain/catalog'
+import { categoryOf, CATEGORIES, NO_CATEGORY } from '../domain/catalog'
 import { isEvent, type Occurrence } from '../domain/recurrence'
 import { fmtDuration, MOODS, sleepMinutes } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
@@ -163,7 +163,7 @@ const pageBits = computed(() => {
 })
 const selRelative = computed(() => relativeDays(selected.value, store.today))
 
-const usedCategories = computed(() => CATEGORIES.filter((c) => store.state.commitments.some((x) => x.category === c.id)))
+const usedCategories = computed(() => [...CATEGORIES, NO_CATEGORY].filter((c) => store.state.commitments.some((x) => categoryOf(x.category).id === c.id)))
 const MAX_CHIPS = 3
 </script>
 

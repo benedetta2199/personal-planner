@@ -19,7 +19,12 @@ export const CATEGORIES: AgendaCategory[] = [
   { id: 'altro', label: 'Altro', emoji: '📌', color: '--series-other' },
 ]
 
-export const categoryOf = (id: string): AgendaCategory => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[CATEGORIES.length - 1]
+/** Impegni senza categoria (`category` vuota): è il default dei nuovi task ed eventi. */
+export const NO_CATEGORY: AgendaCategory = { id: '', label: 'Senza categoria', emoji: '', color: '--text-muted' }
+
+/** Vuota → «Senza categoria»; un id sconosciuto (dati vecchi) → «Altro». */
+export const categoryOf = (id: string | null | undefined): AgendaCategory =>
+  !id?.trim() ? NO_CATEGORY : CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[CATEGORIES.length - 1]
 
 /** Modelli pronti per le scadenze più comuni: si scelgono e poi si imposta la data. */
 export interface CommitmentTemplate {
