@@ -57,9 +57,16 @@ describe('promemoria dovuti', () => {
 
 describe('testo delle notifiche', () => {
   it('acqua: niente notifica se l’obiettivo è raggiunto', () => {
-    expect(waterMessage(8, 8)).toBeNull()
-    expect(waterMessage(3, 8)?.body).toBe('Finora 3 bicchieri su 8: ne mancano 5.')
-    expect(waterMessage(null, 8)?.body).toContain('non hai ancora segnato')
+    expect(waterMessage(8, 8, '2026-12-22')).toBeNull()
+    expect(waterMessage(3, 8, '2026-12-22')?.body).toBe('Finora 3 bicchieri su 8: ne mancano 5.')
+    expect(waterMessage(null, 8, '2026-12-22')?.body).toContain('non hai ancora segnato')
+  })
+
+  it('acqua: apre l’alimentazione e ha il pulsante del bicchiere', () => {
+    expect(waterMessage(3, 8, '2026-12-22')).toMatchObject({
+      url: '/agenda?sezione=food',
+      actions: [{ title: '💧 Bevuto un bicchiere', act: { kind: 'water', day: '2026-12-22' } }],
+    })
   })
 
   it('task di oggi, in ritardo e in pausa', () => {
@@ -71,9 +78,25 @@ describe('testo delle notifiche', () => {
       task({ id: 'e', title: 'Compleanno', start: '2026-12-22', kind: 'event' }),
     ]
     const msg = tasksMessage(list, [{ commitmentId: 'd', due: '2026-12-22', doneOn: '2026-12-22' }], '2026-12-22')
-    expect(msg).toMatchObject({ title: '📋 Oggi: 1 task per oggi, 1 in ritardo, 1 evento', url: '/agenda' })
+    expect(msg).toMatchObject({ title: '📋 Oggi: 1 task per oggi, 1 in ritardo, 1 evento', url: '/agenda?sezione=impegni' })
     expect(msg?.body).toBe('Bolletta\nIn ritardo: Revisione\n📅 Compleanno')
+    // Pulsanti «fatto»: prima i task di oggi, poi quelli in ritardo (con la loro scadenza); gli eventi no.
+    expect(msg?.actions).toEqual([
+      { title: '✓ Bolletta', act: { kind: 'done', id: 'a', due: '2026-12-22' } },
+      { title: '✓ Revisione', act: { kind: 'done', id: 'b', due: '2026-12-10' } },
+    ])
     expect(tasksMessage([], [], '2026-12-22')).toBeNull()
+  })
+
+  it('task: al massimo due pulsanti, con il titolo accorciato', () => {
+    const list = ['Chiamare il commercialista per la dichiarazione', 'B', 'C'].map((title, i) => task({ id: String(i), title, start: '2026-12-22' }))
+    const msg = tasksMessage(list, [], '2026-12-22')
+    expect(msg?.actions?.map((a) => a.title)).toEqual(['✓ Chiamare il commercialist…', '✓ B'])
+  })
+
+  it('solo eventi: nessun pulsante', () => {
+    const msg = tasksMessage([task({ id: 'e', title: 'Compleanno', start: '2026-12-22', kind: 'event' })], [], '2026-12-22')
+    expect(msg?.actions).toBeUndefined()
   })
 
   it('scadenze: primo giorno del preavviso, giorno prima, obiettivi e tappe', () => {

@@ -8,6 +8,7 @@
  */
 import { addDaysTo, daysBetween, type IsoDay } from '../../../core/utils/dates.js'
 import { isEvent, nextDue, occurrencesOf, type Commitment, type Completion } from '../../agenda/domain/recurrence.js'
+import { dayLink, OPEN_COMMITMENTS } from './links.js'
 
 /** Chiave della riga in `user_settings`. */
 export const PREFS_KEY = 'notify.prefs'
@@ -139,6 +140,15 @@ export function dueSlots(p: NotifyPrefs, now: LocalNow, sent: ReadonlySet<string
 
 // ---- Testo delle notifiche --------------------------------------------------------------
 
+/**
+ * Cosa fa un pulsante della notifica: un bicchiere d'acqua in più quel giorno, o un task segnato come fatto
+ * (`due` è la scadenza, come per il segno di spunta nell'app). Il server la firma prima di inviarla.
+ */
+export type NotifyAction = { kind: 'water'; day: IsoDay } | { kind: 'done'; id: string; due: IsoDay }
+
+/** Pulsanti al massimo per notifica (Chrome ne mostra due; Safari su iPhone nessuno: lì si tocca la notifica). */
+export const MAX_ACTIONS = 2
+
 export interface PushMessage {
   title: string
   body: string
@@ -146,7 +156,12 @@ export interface PushMessage {
   url: string
   /** Notifiche con lo stesso tag si sostituiscono invece di accumularsi. */
   tag: string
+  /** Pulsanti sotto il testo. */
+  actions?: { title: string; act: NotifyAction }[]
 }
+
+/** Titolo corto per un pulsante. */
+const short = (text: string, max = 26) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
 /** Elenco breve per il corpo della notifica: i primi elementi e «+N». */
 function listOf(items: string[], max = 3): string {
@@ -154,15 +169,19 @@ function listOf(items: string[], max = 3): string {
   return items.length > max ? `${shown} (+${items.length - max})` : shown
 }
 
-export function waterMessage(glasses: number | null, target: number): PushMessage | null {
+export const WATER_URL = dayLink('food')
+export const TASKS_URL = dayLink(OPEN_COMMITMENTS)
+
+export function waterMessage(glasses: number | null, target: number, today: IsoDay): PushMessage | null {
   const n = glasses ?? 0
   if (n >= target) return null
   const left = target - n
   return {
     title: '💧 È ora di bere',
     body: n ? `Finora ${n} ${n === 1 ? 'bicchiere' : 'bicchieri'} su ${target}: ne mancano ${left}.` : `Oggi non hai ancora segnato acqua: l'obiettivo è ${target} bicchieri.`,
-    url: '/agenda',
+    url: WATER_URL,
     tag: 'water',
+    actions: [{ title: '💧 Bevuto un bicchiere', act: { kind: 'water', day: today } }],
   }
 }
 
@@ -170,8 +189,9 @@ const active = (c: Commitment) => !c.paused
 
 /** Riepilogo del mattino: task di oggi, task in ritardo, eventi in corso oggi. */
 export function tasksMessage(commitments: Commitment[], completions: Completion[], today: IsoDay): PushMessage | null {
-  const todo: string[] = []
-  const late: string[] = []
+  type Task = { id: string; title: string; due: IsoDay }
+  const todo: Task[] = []
+  const late: Task[] = []
   const events: string[] = []
   for (const c of commitments.filter(active)) {
     if (isEvent(c)) {
@@ -179,8 +199,8 @@ export function tasksMessage(commitments: Commitment[], completions: Completion[
       continue
     }
     const due = nextDue(c, completions, today)
-    if (due === today) todo.push(c.title)
-    else if (due && due < today) late.push(c.title)
+    if (due === today) todo.push({ id: c.id, title: c.title, due })
+    else if (due && due < today) late.push({ id: c.id, title: c.title, due })
   }
   if (!todo.length && !late.length && !events.length) return null
 
@@ -190,11 +210,13 @@ export function tasksMessage(commitments: Commitment[], completions: Completion[
     events.length ? `${events.length} ${events.length === 1 ? 'evento' : 'eventi'}` : null,
   ].filter(Boolean)
   const lines = [
-    todo.length ? listOf(todo) : null,
-    late.length ? `In ritardo: ${listOf(late, 2)}` : null,
+    todo.length ? listOf(todo.map((t) => t.title)) : null,
+    late.length ? `In ritardo: ${listOf(late.map((t) => t.title), 2)}` : null,
     events.length ? `📅 ${listOf(events, 2)}` : null,
   ].filter(Boolean)
-  return { title: `📋 Oggi: ${head.join(', ')}`, body: lines.join('\n'), url: '/agenda', tag: 'tasks' }
+  // Un pulsante «fatto» per i primi task: prima quelli di oggi, poi quelli in ritardo.
+  const actions = [...todo, ...late].slice(0, MAX_ACTIONS).map((t) => ({ title: `✓ ${short(t.title)}`, act: { kind: 'done' as const, id: t.id, due: t.due } }))
+  return { title: `📋 Oggi: ${head.join(', ')}`, body: lines.join('\n'), url: TASKS_URL, tag: 'tasks', ...(actions.length ? { actions } : {}) }
 }
 
 export interface GoalDeadline {
@@ -248,7 +270,7 @@ export function deadlinesMessage(
   return {
     title: items.length === 1 ? '⏰ Scadenza in arrivo' : `⏰ ${items.length} scadenze in arrivo`,
     body: items.slice(0, 4).map((i) => i.text).join('\n') + (items.length > 4 ? `\n+${items.length - 4} altre` : ''),
-    url: goalsOnly ? '/obiettivi' : '/agenda/lista',
+    url: goalsOnly ? '/agenda/obiettivi' : '/agenda/lista',
     tag: 'deadlines',
   }
 }

@@ -93,6 +93,12 @@ l'obiettivo di bicchieri), **task di oggi** (un riepilogo al mattino con quelli 
 **scadenze** (impegni con preavviso, obiettivi e tappe con una data). Si configurano dalla voce «Notifiche»
 della barra laterale (su mobile: menu «Altro»); l'attivazione va fatta su ogni dispositivo.
 
+Toccando una notifica si apre la parte giusta di «Oggi»: l'acqua apre l'Alimentazione, i task gli impegni del giorno
+(sul telefono nel loro pannello). Sotto il testo ci sono dei pulsanti: **💧 Bevuto un bicchiere** e **✓ <task>** per i
+primi due task da fare. Li esegue il server (`/api/notifications/action`) senza aprire l'app, con un token firmato che
+vale solo per quell'azione e per 24 ore; poi la notifica mostra l'esito. Su iPhone i pulsanti non ci sono (Safari non
+li supporta): si tocca la notifica.
+
 Come funziona: il browser si iscrive al servizio push con la chiave pubblica VAPID e l'iscrizione va in
 `push_subscriptions`. Ogni 10 minuti `pg_cron` di Supabase chiama `/api/notifications/dispatch` con
 `CRON_SECRET`; il server (`server/notifications.ts`) legge preferenze e dati come utente proprietario,

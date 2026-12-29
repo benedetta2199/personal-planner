@@ -4,7 +4,7 @@
  * e pagina corrente. La navigazione vive in `shell/`; qui restano solo le parti che riguardano tutto.
  */
 import { computed, defineAsyncComponent, onErrorCaptured, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiButton from '@/core/ui/UiButton.vue'
 import UiConfirmHost from '@/core/ui/UiConfirmHost.vue'
@@ -17,6 +17,7 @@ import AppSwipeHint from './shell/AppSwipeHint.vue'
 import AppThemeDialog from './shell/AppThemeDialog.vue'
 import AppRouteProgress from './shell/AppRouteProgress.vue'
 import { notifyDialogOpen } from '@/modules/notifications/dialog'
+import { listenToServiceWorker } from '@/modules/notifications/swMessages'
 import { useSyncStatus } from './shell/useSyncStatus'
 import { usePageSwipe } from './shell/usePageSwipe'
 import { startDbSync } from './sync/dbSync'
@@ -50,6 +51,9 @@ watch(
   },
   { immediate: true },
 )
+
+/** Notifiche toccate (pagina da aprire) e pulsanti delle notifiche (dati cambiati sul server). */
+listenToServiceWorker(useRouter(), () => auth.isAuthenticated && void refresh())
 
 /** Finestra «Notifiche»: il suo codice si scarica solo la prima volta che si apre. */
 const NotifyDialog = defineAsyncComponent(() => import('@/modules/notifications/NotifyDialog.vue'))

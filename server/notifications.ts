@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import * as webpush from 'web-push'
 import { checkAccess, safeEqual } from './access.js'
 import { ownerLogin } from './auth.js'
@@ -10,10 +11,13 @@ import {
   localNow,
   normalizePrefs,
   PREFS_KEY,
+  TASKS_URL,
   tasksMessage,
+  WATER_URL,
   waterMessage,
   type GoalDeadline,
   type MilestoneDeadline,
+  type NotifyAction,
   type NotifyPrefs,
   type PushMessage,
   type Slot,
@@ -30,6 +34,9 @@ import type { Commitment, CommitmentKind, Completion, RepeatUnit, ScheduleMode }
  *        → { ok, publicKey, scheduled }  chiave pubblica per iscrivere il dispositivo
  *   POST /api/notifications/push  { action: 'test', endpoint }
  *        → { ok }  notifica di prova a quel dispositivo
+ *   POST /api/notifications/action  { token }
+ *        Pulsante di una notifica («Bevuto un bicchiere», «✓ task»), chiamato dal service worker senza aprire l'app:
+ *        il token firmato dal server vale solo per quell'azione e per 24 ore. → { ok, notice } notifica aggiornata.
  *
  * Ogni promemoria viene prima «prenotato» in notification_log (chiave unica): due giri sovrapposti
  * non lo inviano due volte. Se non arriva a nessun dispositivo la prenotazione si toglie e si riprova
@@ -104,6 +111,15 @@ export class OwnerDb {
     return new Set(((await res.json()) as { key: string }[]).map((r) => r.key))
   }
 
+  /** Inserisce o aggiorna (solo le colonne date); con `ignore` lascia com'è una riga che esiste già. */
+  async upsert(table: string, onConflict: string, rows: Row[], ignore = false): Promise<void> {
+    await this.call(`${table}?on_conflict=${onConflict}`, {
+      method: 'POST',
+      body: JSON.stringify(rows),
+      prefer: `resolution=${ignore ? 'ignore' : 'merge'}-duplicates,return=minimal`,
+    })
+  }
+
   async remove(table: string, filters: Record<string, string>): Promise<void> {
     await this.call(`${table}?${new URLSearchParams(filters)}`, { method: 'DELETE', prefer: 'return=minimal' })
   }
@@ -145,8 +161,60 @@ export function vapidFromEnv(env: Record<string, string | undefined>): Vapid | n
   return { subject, publicKey, privateKey }
 }
 
+// ---- Pulsanti delle notifiche -------------------------------------------------------------
+
+/** Per quanto vale un pulsante: la notifica può restare nel telefono, ma non per giorni. */
+const ACTION_TTL_MS = DAY_MS
+
+const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url')
+/** Chiave per firmare i pulsanti, ricavata da quella privata VAPID (così non serve un'altra variabile). */
+const actionKey = (vapid: Vapid) => createHmac('sha256', vapid.privateKey).update('growth-planner/notify-action/v1').digest()
+const sign = (key: Buffer, data: string) => createHmac('sha256', key).update(data).digest()
+
+/** Token di un pulsante: l'azione, una scadenza e un identificativo unico (per non ripeterla due volte). */
+export function signAction(act: NotifyAction, vapid: Vapid, now: Date): string {
+  const data = b64url(JSON.stringify({ ...act, n: randomBytes(9).toString('base64url'), exp: now.getTime() + ACTION_TTL_MS }))
+  return `${data}.${b64url(sign(actionKey(vapid), data))}`
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** Azione di un token valido e non scaduto, con il suo identificativo; null altrimenti. */
+export function readAction(token: string, vapid: Vapid, now: Date): { act: NotifyAction; nonce: string } | null {
+  const [data, mac, extra] = token.split('.')
+  if (!data || !mac || extra !== undefined) return null
+  const given = Buffer.from(mac, 'base64url')
+  const expected = sign(actionKey(vapid), data)
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null
+  let v: Record<string, unknown>
+  try {
+    v = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (typeof v.exp !== 'number' || v.exp < now.getTime() || typeof v.n !== 'string') return null
+  if (v.kind === 'water' && typeof v.day === 'string' && ISO_DAY.test(v.day)) return { act: { kind: 'water', day: v.day }, nonce: v.n }
+  if (v.kind === 'done' && typeof v.id === 'string' && v.id && v.id.length <= 200 && typeof v.due === 'string' && ISO_DAY.test(v.due)) {
+    return { act: { kind: 'done', id: v.id, due: v.due }, nonce: v.n }
+  }
+  return null
+}
+
+/** Ciò che arriva al service worker (public/push-sw.js): il messaggio con i pulsanti già firmati. */
+export interface PushPayload extends Omit<PushMessage, 'actions'> {
+  actions?: { action: string; title: string; token: string }[]
+  /** Solo nelle risposte ai pulsanti: chiudere la notifica dopo qualche secondo. */
+  close?: boolean
+}
+
+export function toPayload(msg: PushMessage, vapid: Vapid, now: Date): PushPayload {
+  const { actions, ...rest } = msg
+  if (!actions?.length) return rest
+  return { ...rest, actions: actions.map((a, i) => ({ action: `a${i}`, title: a.title, token: signAction(a.act, vapid, now) })) }
+}
+
 /** Esito per dispositivo: consegnato, sparito (iscrizione scaduta o revocata) o errore. */
-async function sendToAll(subs: StoredSubscription[], msg: PushMessage, vapid: Vapid, send: SendPush) {
+async function sendToAll(subs: StoredSubscription[], msg: PushPayload, vapid: Vapid, send: SendPush) {
   const payload = JSON.stringify(msg)
   const gone: string[] = []
   let delivered = 0
@@ -242,7 +310,7 @@ async function loadData(db: OwnerDb, slots: Slot[], today: string): Promise<Data
 }
 
 function messageFor(slot: Slot, data: Data, prefs: NotifyPrefs, today: string): PushMessage | null {
-  if (slot.kind === 'water') return waterMessage(data.water, prefs.water.target)
+  if (slot.kind === 'water') return waterMessage(data.water, prefs.water.target, today)
   if (slot.kind === 'tasks') return tasksMessage(data.commitments, data.completions, today)
   return deadlinesMessage(data, today, prefs.deadlines.daysBefore)
 }
@@ -292,7 +360,7 @@ export async function dispatch(db: OwnerDb, vapid: Vapid, deps: Pick<NotifyDeps,
   for (const slot of slots) {
     const msg = messageFor(slot, data, prefs, now.day)
     if (!msg) continue // niente da dire (es. obiettivo d'acqua raggiunto): la chiave resta, non si ricontrolla
-    const r = await sendToAll(subs, msg, vapid, deps.send)
+    const r = await sendToAll(subs, toPayload(msg, vapid, at), vapid, deps.send)
     r.gone.forEach((e) => gone.add(e))
     delivered += r.delivered
     if (!r.delivered && r.failed) await db.remove('notification_log', { key: `eq.${slot.key}` })
@@ -349,6 +417,74 @@ export async function handleNotifyPush(ctx: ApiContext, deps: Partial<NotifyDeps
     }
     if (!r.delivered) return fail(502, 'push_failed', 'Il servizio push del browser ha rifiutato la notifica di prova.')
     return { status: 200, body: { ok: true } }
+  } catch (e) {
+    if (e instanceof NotifyError) return fail(e.status, e.code, e.message)
+    throw e
+  }
+}
+
+// ---- Pulsanti: l'azione ------------------------------------------------------------------
+
+async function loadPrefs(db: OwnerDb): Promise<NotifyPrefs> {
+  const row = (await db.select<{ value: unknown }>('user_settings', { select: 'value', key: `eq.${PREFS_KEY}` }))[0]
+  return normalizePrefs(row?.value)
+}
+
+/** Un bicchiere in più quel giorno (una volta sola per pulsante, anche se la richiesta arriva due volte). */
+async function addWater(db: OwnerDb, day: string, nonce: string, target: number): Promise<PushMessage> {
+  const key = `act:${nonce}`
+  const fresh = (await db.claim([key])).has(key)
+  const glasses = async () => (await db.select<{ water_glasses: number | null }>('day_entries', { select: 'water_glasses', day: `eq.${day}` }))[0]?.water_glasses ?? 0
+  let n = await glasses()
+  if (fresh) {
+    try {
+      n += 1
+      await db.upsert('day_entries', 'user_id,day', [{ day, water_glasses: n }])
+    } catch (e) {
+      await db.remove('notification_log', { key: `eq.${key}` }).catch(() => {})
+      throw e
+    }
+  }
+  const counts = `${n} ${n === 1 ? 'bicchiere' : 'bicchieri'} su ${target}`
+  const title = !fresh ? '💧 Già segnato' : n >= target ? '🎉 Obiettivo dell’acqua raggiunto' : '💧 Segnato'
+  return { title, body: n >= target ? `${counts}. Ottimo!` : `${counts}: ne mancano ${target - n}.`, url: WATER_URL, tag: 'water' }
+}
+
+/** Task fatto; la notifica mostra quelli che restano, con i loro pulsanti. */
+async function markDone(db: OwnerDb, act: Extract<NotifyAction, { kind: 'done' }>, today: string): Promise<PushMessage & { close: boolean }> {
+  await db.upsert('commitment_completions', 'commitment_id,due_on', [{ commitment_id: act.id, due_on: act.due, done_on: today }], true)
+  const data = await loadData(db, [{ kind: 'tasks', key: '' }], today)
+  const title = data.commitments.find((c) => c.id === act.id)?.title
+  const rest = tasksMessage(data.commitments, data.completions, today)
+  const done = `✓ Fatto${title ? `: ${title}` : ''}`
+  if (!rest) return { title: done, body: 'Per oggi non resta altro. 🎉', url: TASKS_URL, tag: 'tasks', close: true }
+  return { ...rest, title: done, close: !rest.actions?.length }
+}
+
+export async function handleNotifyAction(ctx: ApiContext, deps: Partial<NotifyDeps> = {}): Promise<ApiResult> {
+  const d = { ...defaultDeps, ...deps }
+  if (ctx.method !== 'POST') return fail(405, 'method_not_allowed', 'Metodo non consentito.')
+  let body: { token?: unknown } | null
+  try {
+    body = (typeof ctx.body === 'string' ? JSON.parse(ctx.body) : ctx.body) as typeof body
+  } catch {
+    return fail(400, 'bad_json', 'Richiesta non leggibile.')
+  }
+  const token = body?.token
+  if (typeof token !== 'string' || !token || token.length > 2000) return fail(400, 'invalid_request', 'Richiesta non valida.')
+  const vapid = vapidFromEnv(ctx.env)
+  if (!vapid) return fail(503, 'push_not_configured', 'Notifiche non configurate sul server.')
+  const at = d.now()
+  const read = readAction(token, vapid, at)
+  if (!read) return fail(401, 'action_expired', 'Questo promemoria è scaduto: apri l’app per segnarlo.')
+  try {
+    const { db } = await connect(ctx.env, d.fetchImpl)
+    const prefs = await loadPrefs(db)
+    const today = localNow(at, prefs.timeZone).day
+    const notice =
+      read.act.kind === 'water' ? { ...(await addWater(db, read.act.day, read.nonce, prefs.water.target)), close: true } : await markDone(db, read.act, today)
+    const { close, ...msg } = notice
+    return { status: 200, body: { ok: true, notice: { ...toPayload(msg, vapid, at), close } } }
   } catch (e) {
     if (e instanceof NotifyError) return fail(e.status, e.code, e.message)
     throw e

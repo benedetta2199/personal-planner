@@ -6,6 +6,7 @@
  * le missioni; il diario resta nella pagina; le altre sezioni sono card, due per riga, che si aprono in un pannello.
  * Si può scorrere ai giorni precedenti per completarli; il giorno è anche nell'indirizzo (?giorno=aaaa-mm-gg).
  * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra).
+ * Le notifiche aprono una sezione con ?sezione=… (es. «food» per l'acqua, «impegni» per i task): vedi notifications/domain/links.ts.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -14,6 +15,8 @@ import UiPeriodNav from '@/core/ui/UiPeriodNav.vue'
 import UiAlert from '@/core/ui/UiAlert.vue'
 import UiDialog from '@/core/ui/UiDialog.vue'
 import { usePeriodSwipe } from '@/core/gestures/swipe'
+import { prefersReducedMotion } from '@/core/gestures/motion'
+import { OPEN_COMMITMENTS, SECTION_PARAM } from '@/modules/notifications/domain/links'
 import { useOpenFromQuery, usePrimaryAction } from '@/core/ui/primaryAction'
 import { addDaysTo, fmtLongDay, type IsoDay } from '@/core/utils/dates'
 import OccurrenceRow from '../components/OccurrenceRow.vue'
@@ -27,7 +30,7 @@ import SolidaritySection from '../components/day/SolidaritySection.vue'
 import JournalSection from '../components/day/JournalSection.vue'
 import QuestsPanel from '../components/game/QuestsPanel.vue'
 import '../components/day/day.css'
-import { SECTIONS, careHas, daysSinceLast, filledSections, recentValues } from '../domain/daylog'
+import { SECTIONS, careHas, daysSinceLast, filledSections, recentValues, type SectionId } from '../domain/daylog'
 import { useAgendaStore } from '../store/agendaStore'
 import { useDayStore } from '../store/dayStore'
 import { useGameStore } from '../store/gameStore'
@@ -139,6 +142,29 @@ usePrimaryAction({
   ],
 })
 useOpenFromQuery(() => void writeJournal())
+
+// ---- Aperta da una notifica: ?sezione=food apre quella sezione, ?sezione=impegni gli impegni del giorno ----
+const sectionIds = new Set<string>(SECTIONS.map((s) => s.id))
+async function openFromLink() {
+  const target = route.query[SECTION_PARAM]
+  if (typeof target !== 'string') return
+  const rest = { ...route.query }
+  delete rest[SECTION_PARAM]
+  await router.replace({ query: rest })
+  // Dopo l'eventuale cambio di giorno, che richiude le sezioni.
+  await nextTick()
+  questsOpen.value = false
+  if (target === OPEN_COMMITMENTS) {
+    steps.close()
+    if (phone.value) commitmentsOpen.value = true
+    else document.getElementById('sec-agenda')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  } else if (sectionIds.has(target)) {
+    commitmentsOpen.value = false
+    steps.show(target as SectionId)
+  }
+}
+onMounted(() => void openFromLink())
+watch(() => route.query[SECTION_PARAM], (v) => v !== undefined && void openFromLink(), { flush: 'post' })
 </script>
 
 <template>
@@ -200,7 +226,7 @@ useOpenFromQuery(() => void writeJournal())
       </div>
 
       <!-- Impegni (sul telefono sono nel pannello del pulsante accanto al giorno) -->
-      <div v-if="!phone" class="dv__agendapanel">
+      <div v-if="!phone" id="sec-agenda" class="dv__agendapanel">
         <DayCommitments :date="date" :day="day" />
       </div>
 
@@ -289,7 +315,7 @@ useOpenFromQuery(() => void writeJournal())
 .dv__agendapanel { grid-area: agenda; }
 .dv__plan { grid-area: plan; }
 .dv__check { grid-area: check; }
-.dv__check > :deep(section), .dv__journal > :deep(section) { scroll-margin-top: 80px; }
+.dv__check > :deep(section), .dv__journal > :deep(section), .dv__agendapanel { scroll-margin-top: 80px; }
 .list { list-style: none; margin: 0; padding: 0; }
 
 @media (max-width: 1000px) {

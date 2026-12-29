@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { handleNotifyDispatch, handleNotifyPush, type SendPush, type StoredSubscription } from './notifications'
+import { handleNotifyAction, handleNotifyDispatch, handleNotifyPush, signAction, type PushPayload, type SendPush, type StoredSubscription } from './notifications'
 import { PREFS_KEY } from '../src/modules/notifications/domain/notify'
 import type { ApiContext } from './vercel'
 
 type Row = Record<string, unknown>
 
-/** Supabase finto: login del proprietario e le tabelle via REST (filtri eq/gte/lt/not.is.null, paginazione, ignore-duplicates). */
+/** Supabase finto: login del proprietario e le tabelle via REST (filtri eq/gte/lt/not.is.null, paginazione, upsert con on_conflict). */
 function fakeSupabase(tables: Record<string, Row[]>) {
   const match = (row: Row, q: URLSearchParams) =>
     [...q].every(([k, v]) => {
@@ -28,9 +28,18 @@ function fakeSupabase(tables: Record<string, Row[]>) {
       return Response.json(rows.filter((r) => match(r, url.searchParams)).slice(offset, offset + Number(url.searchParams.get('limit') ?? 1000)))
     }
     if (method === 'POST') {
-      const added = (JSON.parse(String(init?.body)) as Row[]).filter((r) => !rows.some((x) => x.key === r.key))
-      rows.push(...added.map((r) => ({ ...r, sent_at: new Date().toISOString() })))
-      return Response.json(added)
+      const conflict = (url.searchParams.get('on_conflict') ?? '').split(',').filter((c) => c && c !== 'user_id')
+      const prefer = new Headers(init?.headers).get('Prefer') ?? ''
+      const added: Row[] = []
+      for (const r of JSON.parse(String(init?.body)) as Row[]) {
+        const old = rows.find((x) => conflict.length > 0 && conflict.every((c) => String(x[c]) === String(r[c])))
+        if (old && prefer.includes('merge-duplicates')) Object.assign(old, r)
+        if (old) continue
+        const row = table === 'notification_log' ? { ...r, sent_at: new Date().toISOString() } : { ...r }
+        rows.push(row)
+        added.push(row)
+      }
+      return prefer.includes('return=minimal') ? new Response(null, { status: 201 }) : Response.json(added)
     }
     if (method === 'DELETE') {
       tables[table] = rows.filter((r) => !match(r, url.searchParams))
@@ -58,10 +67,10 @@ const prefs = { version: 1, timeZone: 'Europe/Rome', water: { on: true, from: '0
 
 /** Invio finto: registra i messaggi; `fail` simula la risposta del servizio push. */
 function fakeSend(fail?: number) {
-  const sent: { endpoint: string; title: string; body: string }[] = []
+  const sent: (PushPayload & { endpoint: string })[] = []
   const send: SendPush = async (sub, payload) => {
     if (fail) throw Object.assign(new Error('push'), { statusCode: fail })
-    sent.push({ endpoint: sub.endpoint, ...(JSON.parse(payload) as { title: string; body: string }) })
+    sent.push({ endpoint: sub.endpoint, ...(JSON.parse(payload) as PushPayload) })
   }
   return { send, sent }
 }
@@ -92,7 +101,16 @@ describe('invio programmato', () => {
     const { send, sent } = fakeSend()
     const first = await handleNotifyDispatch(ctx(), { fetchImpl, send, now })
     expect(first).toMatchObject({ status: 200, body: { ok: true, sent: 1, slots: ['water:2026-12-22:11:00'] } })
-    expect(sent).toEqual([{ endpoint: phone.endpoint, title: '💧 È ora di bere', body: 'Finora 3 bicchieri su 8: ne mancano 5.', url: '/agenda', tag: 'water' }])
+    expect(sent).toEqual([
+      {
+        endpoint: phone.endpoint,
+        title: '💧 È ora di bere',
+        body: 'Finora 3 bicchieri su 8: ne mancano 5.',
+        url: '/agenda?sezione=food',
+        tag: 'water',
+        actions: [{ action: 'a0', title: '💧 Bevuto un bicchiere', token: expect.any(String) }],
+      },
+    ])
     expect(tables.notification_log.map((r) => r.key)).toEqual(['water:2026-12-22:11:00'])
 
     const again = await handleNotifyDispatch(ctx(), { fetchImpl, send, now })
@@ -154,5 +172,71 @@ describe('API per l’app', () => {
     expect(sent.map((s) => s.title)).toEqual(['🔔 Notifiche attive'])
     expect((await handleNotifyPush(app({ body: { action: 'test', endpoint: 'https://push.example/altro' } }), { fetchImpl, send })).status).toBe(404)
     expect((await handleNotifyPush(app({ body: { action: 'test', endpoint: 'javascript:x' } }), { fetchImpl, send })).status).toBe(400)
+  })
+})
+
+describe('pulsanti delle notifiche', () => {
+  const vapid = { subject: 'https://planner.example', publicKey: 'BPub', privateKey: 'priv' }
+  /** Il service worker rimanda il token, senza il token dell'app. */
+  const press = (token: string, over: Partial<ApiContext> = {}) => ctx({ authorization: undefined, body: { token }, ...over })
+  const taskRow = (id: string, title: string) => ({
+    id, kind: 'task', title, category: '', start_on: '2026-12-22', end_on: null, repeat_unit: 'none', repeat_every: 1,
+    repeat_weekdays: null, mode: 'fixed', remind_days: 0, until_on: null, paused: false, created_at: `2026-12-01T00:00:0${id}Z`,
+  })
+
+  it('acqua: un bicchiere in più, una volta sola per pulsante', async () => {
+    const { fetchImpl, tables } = world()
+    const { send, sent } = fakeSend()
+    await handleNotifyDispatch(ctx(), { fetchImpl, send, now })
+    const token = sent[0].actions![0].token
+
+    const first = await handleNotifyAction(press(token), { fetchImpl, now })
+    expect(first).toMatchObject({ status: 200, body: { ok: true, notice: { title: '💧 Segnato', body: '4 bicchieri su 8: ne mancano 4.', url: '/agenda?sezione=food', tag: 'water', close: true } } })
+    expect(tables.day_entries).toEqual([{ day: '2026-12-22', water_glasses: 4 }])
+
+    const again = await handleNotifyAction(press(token), { fetchImpl, now })
+    expect(again.body).toMatchObject({ notice: { title: '💧 Già segnato' } })
+    expect(tables.day_entries[0].water_glasses).toBe(4)
+  })
+
+  it('acqua: crea la giornata se non c’è e festeggia l’obiettivo', async () => {
+    const { fetchImpl, tables } = world()
+    tables.day_entries = []
+    const res = await handleNotifyAction(press(signAction({ kind: 'water', day: '2026-12-22' }, vapid, now())), { fetchImpl, now })
+    expect(tables.day_entries).toEqual([{ day: '2026-12-22', water_glasses: 1 }])
+    expect(res.body).toMatchObject({ notice: { body: '1 bicchiere su 8: ne mancano 7.' } })
+
+    tables.day_entries[0].water_glasses = 7
+    const goal = await handleNotifyAction(press(signAction({ kind: 'water', day: '2026-12-22' }, vapid, now())), { fetchImpl, now })
+    expect(goal.body).toMatchObject({ notice: { title: '🎉 Obiettivo dell’acqua raggiunto', body: '8 bicchieri su 8. Ottimo!' } })
+  })
+
+  it('task: segna fatto e la notifica mostra quelli che restano, con i loro pulsanti', async () => {
+    const { fetchImpl, tables } = world()
+    tables.commitments = [taskRow('1', 'Bolletta'), taskRow('2', 'Revisione')]
+    const done = await handleNotifyAction(press(signAction({ kind: 'done', id: '1', due: '2026-12-22' }, vapid, now())), { fetchImpl, now })
+    expect(tables.commitment_completions).toEqual([{ commitment_id: '1', due_on: '2026-12-22', done_on: '2026-12-22' }])
+    const notice = (done.body as { notice: PushPayload }).notice
+    expect(notice).toMatchObject({ title: '✓ Fatto: Bolletta', body: 'Revisione', url: '/agenda?sezione=impegni', tag: 'tasks', close: false })
+    expect(notice.actions).toEqual([{ action: 'a0', title: '✓ Revisione', token: expect.any(String) }])
+
+    const last = await handleNotifyAction(press(notice.actions![0].token), { fetchImpl, now })
+    expect(last.body).toMatchObject({ notice: { title: '✓ Fatto: Revisione', body: 'Per oggi non resta altro. 🎉', close: true } })
+    expect(tables.commitment_completions).toHaveLength(2)
+  })
+
+  it('rifiuta token falsi, scaduti o firmati con altre chiavi', async () => {
+    const { fetchImpl, tables } = world()
+    const token = signAction({ kind: 'water', day: '2026-12-22' }, vapid, now())
+    const [data, mac] = token.split('.')
+    const forged = `${Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(data, 'base64url').toString()), day: '2026-12-21' })).toString('base64url')}.${mac}`
+    const later = () => new Date(now().getTime() + 25 * 3_600_000)
+    const otherKeys = signAction({ kind: 'water', day: '2026-12-22' }, { ...vapid, privateKey: 'altra' }, now())
+    for (const [t, at] of [[forged, now], [token, later], [otherKeys, now], ['abc', now]] as const) {
+      expect(await handleNotifyAction(press(t), { fetchImpl, now: at })).toMatchObject({ status: 401, body: { code: 'action_expired' } })
+    }
+    expect(tables.day_entries[0].water_glasses).toBe(3)
+    expect((await handleNotifyAction(press(''), { fetchImpl, now })).status).toBe(400)
+    expect((await handleNotifyAction(press(token, { method: 'GET' }), { fetchImpl, now })).status).toBe(405)
   })
 })
