@@ -769,10 +769,24 @@ function uniqueSubsetSum<T>(items: T[], amountOf: (x: T) => number, signature: (
 
 // ---- Confronto -------------------------------------------------------------------------
 
-interface Period {
+export interface Period {
   from: string
   to: string
 }
+
+/** Estende il periodo coperto dal file della riga (le righe degli interessi non lo definiscono). */
+function extendPeriod(periods: Map<string, Period>, s: StatementRow) {
+  if (s.interest) return
+  const file = s.file ?? s.provider
+  const period = periods.get(file)
+  periods.set(file, period ? { from: s.date < period.from ? s.date : period.from, to: s.date > period.to ? s.date : period.to } : { from: s.date, to: s.date })
+}
+
+/**
+ * Movimenti confrontabili con gli estratti. I saveback (entrata «Saveback» + acquisto della stessa
+ * cifra) si compensano e non muovono denaro: gli estratti non li riportano, quindi si escludono.
+ */
+const comparableSides = (operations: Operation[]) => ledgerSides(operations.filter((op) => !isSavebackOp(op)))
 
 /** Unisce i periodi dei file che si sovrappongono o sono separati da al più PERIOD_GAP_DAYS giorni. */
 function mergePeriods(periods: Period[]): Period[] {
@@ -814,11 +828,7 @@ export function reconcileStatements(operations: Operation[], statements: Stateme
     // Periodo coperto da ciascun file, contando anche le sue righe duplicate. Le righe degli interessi
     // non lo definiscono: un file può riportare di un conto solo gli interessi (es. il Deposito
     // nell'estratto principale Revolut, che ne omette i giroconti), e in quel caso non elenca i movimenti.
-    if (!s.interest) {
-      const file = s.file ?? s.provider
-      const period = entry.periods.get(file)
-      entry.periods.set(file, period ? { from: s.date < period.from ? s.date : period.from, to: s.date > period.to ? s.date : period.to } : { from: s.date, to: s.date })
-    }
+    extendPeriod(entry.periods, s)
 
     const key = statementKey(s)
     const times = seen.get(key) ?? 0
@@ -830,9 +840,7 @@ export function reconcileStatements(operations: Operation[], statements: Stateme
     entry.rows.push(s)
   }
 
-  // I saveback (entrata «Saveback» + acquisto della stessa cifra) si compensano e non muovono denaro:
-  // gli estratti non li riportano tra i movimenti del conto, quindi non si confrontano.
-  const allSides = ledgerSides(operations.filter((op) => !isSavebackOp(op)))
+  const allSides = comparableSides(operations)
   for (const [account, { rows, periods }] of byAccount) {
     const coverage = mergePeriods([...periods.values()])
     // Candidati: movimenti nei periodi coperti o vicini a una riga (anche di interessi), con NEAR_DAYS giorni di margine.
@@ -847,6 +855,37 @@ export function reconcileStatements(operations: Operation[], statements: Stateme
   const order: Record<ReconciliationStatus, number> = { amount_mismatch: 0, missing_in_general: 1, missing_in_statement: 2, date_mismatch: 3, duplicate: 4, matched_group: 5, matched: 6 }
   const dateOf = (i: ReconciliationItem) => i.statements[0]?.date ?? i.sides[0]?.op.date ?? ''
   return results.sort((a, b) => order[a.status] - order[b.status] || dateOf(a).localeCompare(dateOf(b)))
+}
+
+export interface AccountCoverage {
+  /** Conto dell'app (come scritto nelle righe dell'estratto già associate). */
+  account: string
+  /** Periodi coperti dagli estratti caricati per il conto. */
+  periods: Period[]
+  /** Movimenti del conto che il confronto non ha potuto verificare: fuori dai periodi coperti. */
+  unverified: LedgerSide[]
+}
+
+/**
+ * Per ogni conto degli estratti: i periodi coperti e i movimenti dell'app rimasti fuori dal
+ * confronto (né abbinati né segnalati), così che un esito «tutto torna» non nasconda nulla.
+ */
+export function accountCoverage(operations: Operation[], statements: StatementRow[], items: ReconciliationItem[], options: { since?: string } = {}): AccountCoverage[] {
+  const byAccount = new Map<string, { label: string; periods: Map<string, Period> }>()
+  for (const s of statements) {
+    if (options.since && s.date < options.since) continue
+    const key = norm(s.account)
+    const entry = byAccount.get(key) ?? { label: s.account, periods: new Map<string, Period>() }
+    byAccount.set(key, entry)
+    extendPeriod(entry.periods, s)
+  }
+  const used = new Set(items.flatMap((i) => i.sides.map(sideKey)))
+  const sides = comparableSides(operations)
+  return [...byAccount].map(([key, { label, periods }]) => ({
+    account: label,
+    periods: mergePeriods([...periods.values()]),
+    unverified: sides.filter((l) => norm(l.account) === key && !used.has(sideKey(l))).sort((a, b) => a.op.date.localeCompare(b.op.date)),
+  }))
 }
 
 function reconcileAccount(rows: StatementRow[], sides: LedgerSide[], inPeriod: (date: string) => boolean): ReconciliationItem[] {

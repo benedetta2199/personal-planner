@@ -10,6 +10,7 @@ import UiSegmented from '@/core/ui/UiSegmented.vue'
 import { formatDate, formatDateTime, formatMoney } from '@/core/utils/format'
 import { readJson, writeJson } from '@/core/utils/storage'
 import {
+  accountCoverage,
   mergeableInterestRows,
   mergeInterestRows,
   reconcileStatements,
@@ -17,6 +18,7 @@ import {
   suggestEntry,
   type FileIssue,
   type LedgerSide,
+  type Period,
   type ReconciliationItem,
   type ReconciliationStatus,
   type StatementProvider,
@@ -97,6 +99,10 @@ const statementRows = computed(() =>
 )
 const skippedBefore = computed(() => (since.value ? statementRows.value.filter((r) => r.date < since.value!).length : 0))
 const items = computed(() => reconcileStatements(store.operations, statementRows.value, { since: since.value }))
+/** Conti con movimenti fuori dai periodi coperti dagli estratti: non verificati. */
+const uncovered = computed(() => accountCoverage(store.operations, statementRows.value, items.value, { since: since.value }).filter((c) => c.unverified.length))
+const periodsText = (periods: Period[]) =>
+  periods.length ? `copre ${periods.map((p) => `dal ${formatDate(p.from)} al ${formatDate(p.to)}`).join(', ')}` : 'riporta di questo conto solo gli interessi'
 
 const IGNORED_KEY = 'gp.finance.recon.ignored.v1'
 const ignored = ref(new Set(readJson<string[]>(IGNORED_KEY) ?? []))
@@ -111,11 +117,13 @@ function toggleIgnore(item: ReconciliationItem) {
 const ISSUE_STATUSES: ReconciliationStatus[] = ['amount_mismatch', 'missing_in_general', 'missing_in_statement', 'duplicate']
 type View = 'issues' | 'dates' | 'matched' | 'ignored'
 const view = ref<View>('issues')
+/** Un trasferimento registrato come entrata o uscita è un errore anche se gli importi tornano. */
+const isIssue = (i: ReconciliationItem) => ISSUE_STATUSES.includes(i.status) || !!i.kindMismatch
 const active = computed(() => items.value.filter((i) => !ignored.value.has(i.key)))
 const groups = computed<Record<View, ReconciliationItem[]>>(() => ({
-  issues: active.value.filter((i) => ISSUE_STATUSES.includes(i.status)),
-  dates: active.value.filter((i) => i.status === 'date_mismatch'),
-  matched: active.value.filter((i) => i.status === 'matched' || i.status === 'matched_group'),
+  issues: active.value.filter(isIssue),
+  dates: active.value.filter((i) => i.status === 'date_mismatch' && !isIssue(i)),
+  matched: active.value.filter((i) => (i.status === 'matched' || i.status === 'matched_group') && !isIssue(i)),
   ignored: items.value.filter((i) => ignored.value.has(i.key)),
 }))
 const viewOptions = computed(() => [
@@ -133,8 +141,9 @@ const STATUS: Record<ReconciliationStatus, { label: string; tone: 'good' | 'warn
   amount_mismatch: { label: 'Importo diverso', tone: 'critical' },
   duplicate: { label: 'Duplicato', tone: 'warning' },
   missing_in_general: { label: 'Manca nei movimenti', tone: 'critical' },
-  missing_in_statement: { label: 'Manca nell’estratto', tone: 'warning' },
+  missing_in_statement: { label: 'Manca nell’estratto', tone: 'critical' },
 }
+const badge = (item: ReconciliationItem) => (item.kindMismatch ? { label: 'Tipo diverso', tone: 'critical' as const } : STATUS[item.status])
 
 // ---- Correzioni dei movimenti (nel registro, quindi nel database) -----------------
 const writable = computed(() => store.source === 'db')
@@ -262,6 +271,24 @@ function edit(op: Operation) {
         <div class="summary" :class="{ 'summary--alert': count('missing_in_statement') }"><span>Mancano nell’estratto</span><strong>{{ count('missing_in_statement') }}</strong></div>
       </section>
 
+      <UiAlert v-for="c in uncovered" :key="c.account" tone="warning" :title="`${c.account}: ${c.unverified.length} ${c.unverified.length === 1 ? 'movimento non verificato' : 'movimenti non verificati'}`">
+        L'estratto {{ periodsText(c.periods) }}. {{ c.unverified.length === 1 ? 'Questo movimento del conto cade' : 'Questi movimenti del conto cadono' }} fuori da quelle date e non
+        {{ c.unverified.length === 1 ? 'è stato confrontato' : 'sono stati confrontati' }}: carica un estratto che copra anche il loro periodo.
+        <details class="unverified">
+          <summary>Mostra i movimenti</summary>
+          <div v-for="l in c.unverified" :key="`${l.op.id}|${l.direction}`" class="line">
+            <span class="line__date">{{ formatDate(l.op.date) }}</span>
+            <span class="line__desc">
+              <button type="button" class="link" :title="`Apri il movimento (${origin(l.op)})`" @click="edit(l.op)">
+                {{ l.op.description || (l.op.kind === 'transfer' ? `${l.op.account} → ${l.op.toAccount}` : l.op.category) || '—' }}
+              </button>
+              <span class="muted small"> · {{ l.op.kind === 'transfer' ? 'trasferimento' : l.op.category }}</span>
+            </span>
+            <span class="num" :class="{ pos: l.direction === 'in' }">{{ formatMoney(signed(l.amount, l.direction), l.currency) }}</span>
+          </div>
+        </details>
+      </UiAlert>
+
       <UiCard flush>
         <div class="toolbar">
           <UiSegmented v-model="view" :options="viewOptions" label="Righe da mostrare" />
@@ -271,7 +298,7 @@ function edit(op: Operation) {
         <UiAlert v-if="actionError" tone="critical" class="recon__alert">{{ actionError }}</UiAlert>
 
         <p v-if="!groups[view].length" class="muted recon__empty">
-          {{ view === 'issues' ? 'Nessuna differenza da sistemare.' : 'Nessuna riga.' }}
+          {{ view === 'issues' ? (uncovered.length ? 'Nessuna differenza nei periodi coperti dagli estratti.' : 'Nessuna differenza da sistemare.') : 'Nessuna riga.' }}
         </p>
         <div v-else class="recon__scroll">
           <table class="recon">
@@ -281,7 +308,7 @@ function edit(op: Operation) {
             <tbody>
               <tr v-for="item in groups[view]" :key="item.key" :aria-busy="busyKey === item.key || undefined">
                 <td>
-                  <UiBadge :tone="STATUS[item.status].tone">{{ STATUS[item.status].label }}</UiBadge>
+                  <UiBadge :tone="badge(item).tone">{{ badge(item).label }}</UiBadge>
                   <p v-if="item.amountDifference" class="small neg">Δ {{ formatMoney(item.amountDifference, item.statements[0]?.currency ?? 'EUR', { sign: true }) }}</p>
                   <p v-if="item.dateDifference" class="small muted">{{ item.dateDifference > 0 ? '+' : '' }}{{ item.dateDifference }} gg</p>
                   <p v-if="item.kindMismatch" class="small neg" title="L'estratto indica un trasferimento tra conti: nei movimenti è registrato come entrata o uscita, e falsa i totali.">
@@ -334,7 +361,8 @@ function edit(op: Operation) {
                     <UiButton size="sm" icon="edit" :disabled="!writable" @click="edit(item.sides[0].op)">Modifica</UiButton>
                     <UiButton size="sm" variant="ghost" icon="trash" class="danger" :disabled="!writable" :loading="busyKey === item.key" @click="removeFromSheet(item)">Elimina</UiButton>
                   </template>
-                  <UiButton v-if="!item.status.startsWith('matched')" size="sm" variant="ghost" @click="toggleIgnore(item)">
+                  <UiButton v-if="item.kindMismatch" size="sm" icon="edit" :disabled="!writable" @click="edit(item.sides[0].op)">Modifica</UiButton>
+                  <UiButton v-if="!item.status.startsWith('matched') || item.kindMismatch" size="sm" variant="ghost" @click="toggleIgnore(item)">
                     {{ ignored.has(item.key) ? 'Ripristina' : 'Ignora' }}
                   </UiButton>
                 </td>
@@ -383,6 +411,9 @@ function edit(op: Operation) {
 .recon__actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 210px; }
 .recon__actions-h { min-width: 210px; }
 .recon__note { padding: 12px 22px; }
+.unverified { margin-top: 8px; }
+.unverified summary { cursor: pointer; font-weight: 550; margin-bottom: 6px; }
+.unverified .line { max-width: 720px; }
 .line { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
 .line + .line { margin-top: 4px; }
 .line__date { color: var(--text-secondary); white-space: nowrap; }

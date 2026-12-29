@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   NEAR_DAYS,
+  accountCoverage,
   daysBetween,
   descriptionsMatch,
   itemKey,
@@ -191,6 +192,24 @@ describe('periodi coperti dagli estratti', () => {
     const result = statuses(reconcileStatements([op({ kind: 'expense', date: d(20, 1), amount: 777 })], rows))
     expect(result).toContain('duplicate')
     expect(result).toContain('missing_in_statement')
+  })
+
+  it('i movimenti fuori dai periodi coperti risultano «non verificati», mai ignorati in silenzio', () => {
+    const rows = [row({ date: d(5), amount: 100, file: 'a.csv' }), row({ date: d(20), amount: 200, file: 'a.csv' })]
+    const ops = [
+      op({ kind: 'income', date: d(1), amount: 250000, description: 'Stipendio' }), // prima del periodo
+      op({ kind: 'income', date: d(3), amount: 250000, description: 'Stipendio' }), // nei giorni di margine
+      op({ kind: 'expense', date: d(5), amount: 100 }), // corrisponde
+      op({ kind: 'expense', date: d(12), amount: 777 }), // nel periodo: manca nell'estratto
+      op({ kind: 'expense', date: d(25), amount: 50 }), // dopo il periodo
+      op({ kind: 'expense', date: d(1), amount: 999, account: 'Conto' }), // altro conto, non caricato
+    ]
+    const items = reconcileStatements(ops, rows)
+    expect(statuses(items).sort()).toEqual(['matched', 'missing_in_general', 'missing_in_statement'])
+    const [coverage] = accountCoverage(ops, rows, items)
+    expect(coverage.periods).toEqual([{ from: d(5), to: d(20) }])
+    expect(coverage.unverified.map((l) => [l.op.date, l.amount])).toEqual([[d(1), 250000], [d(3), 250000], [d(25), 50]])
+    expect(accountCoverage(ops, rows, items)).toHaveLength(1)
   })
 
   it('senza file, le righe dello stesso provider formano un solo periodo', () => {
