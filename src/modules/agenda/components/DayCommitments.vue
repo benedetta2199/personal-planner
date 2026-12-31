@@ -59,7 +59,7 @@ const habitsOpen = ref(!!props.bare)
         <OccurrenceRow v-else :occurrence="r.o" :show-date="false" compact />
       </template>
     </ul>
-    <p v-else class="muted small dc__empty">Nessun impegno {{ isToday ? 'per oggi' : 'in questo giorno' }}.</p>
+    <p v-else class="muted small dc__empty">Non ci sono impegni {{ isToday ? 'oggi' : 'in questo giorno' }}.</p>
 
     <div v-if="day.habits.value.length" class="hbx" :class="{ 'hbx--open': habitsOpen }">
       <button type="button" class="hbx__toggle" :aria-expanded="habitsOpen" :aria-controls="`dc-habits${bare ? '-sheet' : ''}`" @click="habitsOpen = !habitsOpen">

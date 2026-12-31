@@ -2,8 +2,9 @@
 /**
  * Pagina del giorno: in cima la data con le sezioni, poi il diario (aperto se ancora da scrivere), gli impegni (task, eventi,
  * abitudini), le missioni e il check-in dello stato psicofisico (sonno, allenamento, brain, cura di sé, solidarietà, alimentazione).
- * Sul telefono: barra del giorno fissa in alto con il pulsante degli impegni (in un pannello dal basso), le sezioni e 🎯 per
- * le missioni; il diario resta nella pagina; le altre sezioni sono card, due per riga, che si aprono in un pannello.
+ * Sul telefono: barra del giorno fissa in alto con il pulsante degli impegni (porta al loro pannello), le sezioni e 🎯 per
+ * le missioni; il diario e gli impegni restano nella pagina in ogni giorno, anche in quelli passati (per spuntare o togliere
+ * la spunta ai task); le altre sezioni sono card, due per riga, che si aprono in un pannello.
  * Si può scorrere ai giorni precedenti per completarli; il giorno è anche nell'indirizzo (?giorno=aaaa-mm-gg).
  * Con il dito, uno swipe sulla giornata porta al giorno dopo (a sinistra) o a quello prima (a destra); da tastiera ← → (o K J),
  * e T per tornare a oggi. «+ Aggiungi», il «+» della barra mobile e N creano task ed eventi nel giorno mostrato (useAgendaFocusDay).
@@ -111,9 +112,12 @@ const steps = provideDaySteps(date, filled, { inline: ['journal'], sheetOrder: [
 /** Telefono: stessa soglia dei pannelli dal basso. */
 const phone = steps.sheet
 
-// ---- Pannelli dal basso del telefono: impegni e missioni ------------------------------
-const commitmentsOpen = ref(false)
-watch(phone, (p) => !p && (commitmentsOpen.value = false))
+/** Il pannello degli impegni, nella pagina in ogni giorno (sul telefono ci porta il pulsante nell'intestazione). */
+function showCommitments() {
+  document.getElementById('sec-agenda')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+}
+
+// ---- Pannello dal basso del telefono: missioni --------------------------------------
 const questsOpen = ref(false)
 const quests = computed(() => game.dayScore(date.value).quests)
 const questsDone = computed(() => quests.value.filter((q) => q.done).length)
@@ -154,10 +158,8 @@ async function openFromLink() {
   questsOpen.value = false
   if (target === OPEN_COMMITMENTS) {
     steps.close()
-    if (phone.value) commitmentsOpen.value = true
-    else document.getElementById('sec-agenda')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+    showCommitments()
   } else if (sectionIds.has(target)) {
-    commitmentsOpen.value = false
     steps.show(target as SectionId)
   }
 }
@@ -177,10 +179,9 @@ watch(() => route.query[SECTION_PARAM], (v) => v !== undefined && void openFromL
         type="button"
         class="dv__agenda"
         :class="{ 'dv__agenda--late': overdue }"
-        aria-haspopup="dialog"
         :aria-label="agendaLabel"
         :title="agendaLabel"
-        @click="commitmentsOpen = true"
+        @click="showCommitments"
       >
         <UiIcon name="checkCircle" :size="18" />
         <span class="num" aria-hidden="true">{{ day.tasks.value.length ? `${day.tasks.value.length - day.tasksOpen.value}/${day.tasks.value.length}` : day.count.value }}</span>
@@ -223,8 +224,8 @@ watch(() => route.query[SECTION_PARAM], (v) => v !== undefined && void openFromL
         <JournalSection id="sec-journal" ref="journalRef" v-model="draft" :all-tags="days.allTags" />
       </div>
 
-      <!-- Impegni (sul telefono sono nel pannello del pulsante accanto al giorno) -->
-      <div v-if="!phone" id="sec-agenda" class="dv__agendapanel">
+      <!-- Impegni: in ogni giorno, anche sul telefono (dove il pulsante nell'intestazione porta qui) -->
+      <div id="sec-agenda" class="dv__agendapanel">
         <DayCommitments :date="date" :day="day" />
       </div>
 
@@ -253,9 +254,6 @@ watch(() => route.query[SECTION_PARAM], (v) => v !== undefined && void openFromL
     </div>
 
     <template v-if="phone">
-      <UiDialog :open="commitmentsOpen" :title="`Impegni · ${fmtLongDay(date)}`" @close="commitmentsOpen = false">
-        <DayCommitments :date="date" :day="day" bare />
-      </UiDialog>
       <UiDialog :open="questsOpen" title="🎯 Missioni del giorno" @close="questsOpen = false">
         <QuestsPanel :date="date" bare />
       </UiDialog>
@@ -345,11 +343,13 @@ watch(() => route.query[SECTION_PARAM], (v) => v !== undefined && void openFromL
   /* «Salvato» resta per i lettori di schermo; a vista lo dice il pannello di ogni sezione. */
   .dv__saved { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* Ordine: diario, sezioni (card due per riga, l'alimentazione in fondo), poi i prossimi giorni. */
-  .dv__layout { grid-template-areas: 'journal' 'check' 'plan'; row-gap: 10px; }
+  /* Ordine: diario, impegni, sezioni (card due per riga, l'alimentazione in fondo), poi i prossimi giorni. */
+  .dv__layout { grid-template-areas: 'journal' 'agenda' 'check' 'plan'; row-gap: 10px; }
   .dv__check { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .dv__check > :deep(#sec-food) { order: 1; }
   .dv__plan { margin-top: 4px; }
+  /* Sotto la barra del giorno fissa, più alta sul telefono. */
+  .dv__agendapanel { scroll-margin-top: 130px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dv__step, .dv__bar, .dv__agenda { transition: none; }
